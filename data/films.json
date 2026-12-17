@@ -1,0 +1,150 @@
+[
+  {
+    "id": "ark-7-ep1",
+    "title": "ARK-7 – Folge 1",
+    "creator": "Karloff AI",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=VCBFFRXw32A",
+    "platform": "youtube",
+    "videoId": "VCBFFRXw32A",
+    "duration": "8:39",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "4,0 Mio.",
+    "episodes": "6 Folgen",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/VCBFFRXw32A/hqdefault.jpg",
+    "summary": "Kinoreife Sci-Fi-Serie über ein Generationenschiff auf der Suche nach einer neuen Heimat – starke Welt, dichte Atmosphäre, direkt mit deutscher und spanischer YouTube-Tonspur."
+  },
+  {
+    "id": "what-remains",
+    "title": "What Remains",
+    "creator": "Lucas Cinematic Studio",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=EaTvBF1I6ZQ",
+    "platform": "youtube",
+    "videoId": "EaTvBF1I6ZQ",
+    "duration": "20:21",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "1,0 Mio.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/EaTvBF1I6ZQ/hqdefault.jpg",
+    "summary": "Finalist beim Seoul AI Film Festival: 20 Minuten bildgewaltige Endzeit-Sci-Fi mit echter Dramaturgie statt Clip-Aneinanderreihung."
+  },
+  {
+    "id": "the-departure",
+    "title": "The Departure (Second Cycle of Humanity)",
+    "creator": "Gossip Goblin",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=i1RqviLDKLU",
+    "platform": "youtube",
+    "videoId": "i1RqviLDKLU",
+    "duration": "2:12",
+    "genre": "Dystopie",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "10,8 Mio.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/i1RqviLDKLU/hqdefault.jpg",
+    "summary": "Visuell überwältigende Dystopie mit minimalem Dialog – funktioniert sprachunabhängig und zeigt, was visuelles Worldbuilding leisten kann."
+  },
+  {
+    "id": "unanswered-oddities-ep1",
+    "title": "Unanswered Oddities – Folge 1: Humans",
+    "creator": "Neural Viz",
+    "year": 2024,
+    "url": "https://www.youtube.com/watch?v=YGyvLlPad8Q",
+    "platform": "youtube",
+    "videoId": "YGyvLlPad8Q",
+    "duration": "2:20",
+    "genre": "Satire",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "808 Tsd.",
+    "episodes": "9 Folgen",
+    "embeddable": false,
+    "thumbnail": "https://i.ytimg.com/vi/YGyvLlPad8Q/hqdefault.jpg",
+    "summary": "Bissige, von WIRED gefeierte Mockumentary-Serie über Außerirdische, die menschliche „Mythen“ erforschen (YouTube-Einbettung vom Kanal deaktiviert – direkt auf YouTube ansehbar)."
+  },
+  {
+    "id": "this-is-news",
+    "title": "This Is News",
+    "creator": "Neural Viz",
+    "year": 2025,
+    "url": "https://www.youtube.com/watch?v=SHb-3oIAFTs",
+    "platform": "youtube",
+    "videoId": "SHb-3oIAFTs",
+    "duration": "1:51",
+    "genre": "Satire",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "643 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/SHb-3oIAFTs/hqdefault.jpg",
+    "summary": "Scharfe Mediensatire aus demselben Universum wie Unanswered Oddities, mit deutscher und spanischer YouTube-Tonspur."
+  },
+  {
+    "id": "echo-hunter",
+    "title": "Echo Hunter",
+    "creator": "Kavan the Kid",
+    "year": 2025,
+    "url": "https://www.youtube.com/watch?v=B-lfTmZp1DE",
+    "platform": "youtube",
+    "videoId": "B-lfTmZp1DE",
+    "duration": "22:14",
+    "genre": "Dystopie",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "433 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/B-lfTmZp1DE/hqdefault.jpg",
+    "summary": "22-minütiger Cyberpunk-Thriller mit echten Synchronsprechern, dichter Noir-Optik und klassischem Kurzfilm-Pacing."
+  },
+  {
+    "id": "sky-fallen-legacy-ep1",
+    "title": "The Sky-Fallen Legacy – Folge 1",
+    "creator": "The Reality Foundry",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=lv-MnKawIt8",
+    "platform": "youtube",
+    "videoId": "lv-MnKawIt8",
+    "duration": "11:48",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "1,45 Mio.",
+    "episodes": "17 Folgen",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/lv-MnKawIt8/hqdefault.jpg",
+    "summary": "Epische Sci-Fi-Serie mit 17 Folgen und zusammenhängender Handlung – mit deutscher und spanischer YouTube-Tonspur."
+  }
+]

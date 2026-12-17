@@ -1,16 +1,21 @@
 {
-  "name": "LaraTube",
-  "short_name": "LaraTube",
+  "name": "KI-Film-Scout",
+  "short_name": "KI-Film-Scout",
+  "description": "Kuratierte KI-Filme & Serien auf Kino-Niveau.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
-  "description": "Application to display selected YouTube videos",
+  "background_color": "#0b0c10",
+  "theme_color": "#0b0c10",
   "icons": [
     {
-      "src": "icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml"
+      "src": "/icon-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png"
     }
   ]
 }

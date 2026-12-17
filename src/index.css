@@ -1,34 +1,31 @@
 :root {
-  --color-bg: #0f0f0f;
-  --color-surface: #1c1c1c;
-  --color-surface-hover: #242424;
-  --color-border: rgba(255, 255, 255, 0.08);
-  --color-border-hover: rgba(255, 255, 255, 0.18);
-  --color-accent: #ff2d20;
-  --color-accent-dim: #cc2419;
-  --color-text: #f0f0f0;
-  --color-text-muted: rgba(255, 255, 255, 0.45);
-  --color-text-subtle: rgba(255, 255, 255, 0.25);
+  --bg: #0b0c10;
+  --surface: #14161e;
+  --surface-elevated: #1c1f2b;
+  --surface-hover: #222636;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --accent: #ff2d20;
+  --accent-hover: #e02418;
+  --amber: #f59e0b;
+  --emerald: #10b981;
+  --text: #f3f4f6;
+  --text-muted: rgba(243, 244, 246, 0.65);
+  --text-subtle: rgba(243, 244, 246, 0.42);
 
-  --font-display: 'Lexend', sans-serif;
-  --font-body: 'DM Sans', sans-serif;
+  --font-display: 'Lexend', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
 
-  --radius-sm: 6px;
-  --radius-md: 12px;
-  --radius-lg: 20px;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
 
   font-family: var(--font-body);
   line-height: 1.5;
-  font-weight: 400;
-
   color-scheme: dark;
-  color: var(--color-text);
-  background-color: var(--color-bg);
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
+  color: var(--text);
+  background-color: var(--bg);
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
 *,
@@ -39,20 +36,15 @@
 
 body {
   margin: 0;
-  display: flex;
   min-width: 320px;
   min-height: 100vh;
-  background-color: var(--color-bg);
+  background: radial-gradient(circle at top center, #161826 0%, var(--bg) 52%);
+  color: var(--text);
 }
 
-a {
-  font-weight: 500;
-  color: var(--color-accent);
-  text-decoration: none;
-}
-
-a:hover {
-  color: var(--color-accent-dim);
+#root {
+  width: 100%;
+  min-height: 100vh;
 }
 
 h1, h2, h3, h4 {
@@ -60,17 +52,22 @@ h1, h2, h3, h4 {
   margin: 0;
 }
 
-button {
-  font-family: var(--font-body);
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  font-size: 1em;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
+a {
+  color: inherit;
+  text-decoration: none;
 }
 
-button:focus-visible {
-  outline: 2px solid var(--color-accent);
+button {
+  font-family: var(--font-body);
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.12s ease;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
