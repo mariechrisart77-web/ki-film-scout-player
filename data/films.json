@@ -146,5 +146,361 @@
     "embeddable": true,
     "thumbnail": "https://i.ytimg.com/vi/lv-MnKawIt8/hqdefault.jpg",
     "summary": "Epische Sci-Fi-Serie mit 17 Folgen und zusammenhängender Handlung – mit deutscher und spanischer YouTube-Tonspur."
+  },
+  {
+    "id": "planet-9-kapitel-1-5",
+    "title": "PLANET 9 – Kapitel 1–5",
+    "creator": "Last Sumerian",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=FoPjnDYgAV0",
+    "platform": "youtube",
+    "videoId": "FoPjnDYgAV0",
+    "duration": "14:11",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "3,0 Mio.",
+    "episodes": "Serie · Staffel 1 (Kapitel 1–5)",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/FoPjnDYgAV0/hqdefault.jpg",
+    "summary": "Der Auslöser für alles: Astronautin Eva und ihr Roboter B1 am Rand des Sonnensystems – die Serie, an deren Maßstab wir alles messen. Mit deutscher und spanischer Tonspur."
+  },
+  {
+    "id": "planet-nine-s2-teil-1",
+    "title": "PLANET NINE – Staffel 2, Teil 1",
+    "creator": "Last Sumerian",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=brgAh-6YHdY",
+    "platform": "youtube",
+    "videoId": "brgAh-6YHdY",
+    "duration": "16:25",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "251 Tsd.",
+    "episodes": "Serie · Staffel 2",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/brgAh-6YHdY/hqdefault.jpg",
+    "summary": "Die Fortsetzung: Eva stellt sich die Frage, was Realität, Bewusstsein und KI noch trennt. Noch dichter und größer inszeniert, mit DE/ES-Tonspur."
+  },
+  {
+    "id": "planet-nine-s1-komplett",
+    "title": "PLANET NINE – Staffel 1 komplett",
+    "creator": "Last Sumerian",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=rk2dsMOoe8U",
+    "platform": "youtube",
+    "videoId": "rk2dsMOoe8U",
+    "duration": "35:27",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "1,8 Mio.",
+    "episodes": "Serie · Staffel 1 komplett",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/rk2dsMOoe8U/hqdefault.jpg",
+    "summary": "Die ganze erste Staffel am Stück (2047, ein Signal von Planet Nine, eine Expedition ins Unbekannte) – 35 Minuten Kino-Sci-Fi ohne Unterbrechung."
+  },
+  {
+    "id": "ark-7-ep2",
+    "title": "ARK-7 – Folge 2",
+    "creator": "Karloff AI",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=ChvIrwPBdS8",
+    "platform": "youtube",
+    "videoId": "ChvIrwPBdS8",
+    "duration": "14:29",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "2,1 Mio.",
+    "episodes": "Serie · 6 Folgen",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/ChvIrwPBdS8/hqdefault.jpg",
+    "summary": "Eva strandet nach dem Absturz der ARK-7 auf einem fremden Planeten, nur ihre KI Mira als Verbindung. Atmosphärisches Survival-Sci-Fi, DE/ES-Tonspur vorhanden."
+  },
+  {
+    "id": "chronicles-of-bone-ch1",
+    "title": "The Chronicles of Bone – Kapitel 1: A Vengeful Fairy",
+    "creator": "Kavan the Kid (Magnific)",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=y7gIoHq-YDo",
+    "platform": "youtube",
+    "videoId": "y7gIoHq-YDo",
+    "duration": "19:26",
+    "genre": "Fantasy",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "5,5 Mio.",
+    "episodes": "Serie · Staffel 1",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/y7gIoHq-YDo/hqdefault.jpg",
+    "summary": "Düstere Fantasy-Serie rund um Tink und Neverland mit Kino-Optik und echten Sprechern – eine der größten KI-Serien überhaupt."
+  },
+  {
+    "id": "chronicles-of-bone-ch2",
+    "title": "The Chronicles of Bone – Kapitel 2: A Creature's Love",
+    "creator": "Kavan the Kid (Magnific)",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=v8K_KVVpdnM",
+    "platform": "youtube",
+    "videoId": "v8K_KVVpdnM",
+    "duration": "25:41",
+    "genre": "Fantasy",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "4,4 Mio.",
+    "episodes": "Serie · Staffel 1",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/v8K_KVVpdnM/hqdefault.jpg",
+    "summary": "Desmond Mordane jagt im Reich der Toten einen Sammler, der seine Frau zurückholen will – emotionale, bildgewaltige Dark Fantasy."
+  },
+  {
+    "id": "woodnuts",
+    "title": "WOODNUTS",
+    "creator": "Gossip Goblin",
+    "year": 2025,
+    "url": "https://www.youtube.com/watch?v=NLAZubEa6X4",
+    "platform": "youtube",
+    "videoId": "NLAZubEa6X4",
+    "duration": "10:41",
+    "genre": "Sci-Fi",
+    "language": "Englisch (kaum Dialog)",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "9,6 Mio.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/NLAZubEa6X4/hqdefault.jpg",
+    "summary": "Ein Arbeiter erntet auf einem fremden Planeten Baumsaft und wird vom Wald verschlungen. Kosmischer Horror mit der unverkennbaren Gossip-Goblin-Bildsprache."
+  },
+  {
+    "id": "reset",
+    "title": "RESET",
+    "creator": "Max Barskih",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=BMLTQ0ouz1U",
+    "platform": "youtube",
+    "videoId": "BMLTQ0ouz1U",
+    "duration": "11:08",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "2,0 Mio.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/BMLTQ0ouz1U/hqdefault.jpg",
+    "summary": "Die Menschheit wählt immer Herrschaft statt Liebe – jetzt setzt das Universum die Erde zurück. Epische Bilder, Festival-Beitrag des Higgsfield Film Festivals."
+  },
+  {
+    "id": "the-first-honest-day",
+    "title": "The First Honest Day",
+    "creator": "Shestak",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=VsRYr4tvJr8",
+    "platform": "youtube",
+    "videoId": "VsRYr4tvJr8",
+    "duration": "20:15",
+    "genre": "Satire",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "624 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/VsRYr4tvJr8/hqdefault.jpg",
+    "summary": "Grand-Prix-Gewinner (450.000 $) beim Astana AI Film Festival und Best Director in Pisa: eine Welt, in der jede Lüge im Gesicht sichtbar wird. Satirisch, klug, stark gespielt."
+  },
+  {
+    "id": "last-recall",
+    "title": "Last Recall",
+    "creator": "Kavan the Kid (Wonder Studios)",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=gnD2s5Yac9E",
+    "platform": "youtube",
+    "videoId": "gnD2s5Yac9E",
+    "duration": "29:41",
+    "genre": "Thriller",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "592 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/gnD2s5Yac9E/hqdefault.jpg",
+    "summary": "Zwei Bundesagenten rekonstruieren mit Memory-Tech, was in einer abgeschotteten Kleinstadt passiert ist – ein Mystery-Thriller in Spielfilm-Ästhetik von Wonder Studios."
+  },
+  {
+    "id": "marco-polo",
+    "title": "MARCO POLO",
+    "creator": "Andrew Permikin",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=odUiyPKVOOQ",
+    "platform": "youtube",
+    "videoId": "odUiyPKVOOQ",
+    "duration": "10:31",
+    "genre": "Horror",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "756 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/odUiyPKVOOQ/hqdefault.jpg",
+    "summary": "Ein gemobbter Junge bekommt von seiner Großmutter einen Birkenzweig und eine Regel: Antworte nicht, was auch immer aus dem Wasser spricht. Düsteres Folk-Horror-Märchen mit DE/ES-Tonspur."
+  },
+  {
+    "id": "still",
+    "title": "STILL",
+    "creator": "The Blue Horizon",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=PcYDG7gyMZU",
+    "platform": "youtube",
+    "videoId": "PcYDG7gyMZU",
+    "duration": "11:51",
+    "genre": "Drama",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "109 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/PcYDG7gyMZU/hqdefault.jpg",
+    "summary": "Leises, berührendes Kammerspiel in einer Psychiatrie über Erinnerung, Musik und Trauer – KI-Kino mit Gefühl statt Effekt-Feuerwerk."
+  },
+  {
+    "id": "fandango-bounty-hunter",
+    "title": "Fandango – The Bounty Hunter",
+    "creator": "Redolto Studios",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=KDVMJY9MVWA",
+    "platform": "youtube",
+    "videoId": "KDVMJY9MVWA",
+    "duration": "41:57",
+    "genre": "Western",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "295 Tsd.",
+    "episodes": "Serie · Folge 1 (Iron Country)",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/KDVMJY9MVWA/hqdefault.jpg",
+    "summary": "Sci-Fi-Western: ein Kopfgeldjäger und sein alter Roboter-Kumpel auf einer rauen Grenzwelt. Fast Spielfilmlänge und stimmungsvoll, mit DE/ES-Tonspur."
+  },
+  {
+    "id": "no-hagan-ruido-ep1",
+    "title": "NO HAGAN RUIDO – Episodio 1: La señal",
+    "creator": "¿Y SI...?",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=qDODF8cHQu4",
+    "platform": "youtube",
+    "videoId": "qDODF8cHQu4",
+    "duration": "14:33",
+    "genre": "Sci-Fi",
+    "language": "Spanisch",
+    "audioTracks": [
+      "ES",
+      "EN",
+      "DE"
+    ],
+    "views": "114 Tsd.",
+    "episodes": "Serie · Folge 1",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/qDODF8cHQu4/hqdefault.jpg",
+    "summary": "Spanisches Original: Ein Operator hört 2030 seltsame „Störgeräusche“ im Signal der Voyager 1. Spannende Sci-Fi-Mystery-Serie, auch mit deutscher Tonspur."
+  },
+  {
+    "id": "end-of-humanity",
+    "title": "End of Humanity",
+    "creator": "Teer",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=VBlxAP8hGZ8",
+    "platform": "youtube",
+    "videoId": "VBlxAP8hGZ8",
+    "duration": "18:01",
+    "genre": "Dystopie",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN",
+      "DE",
+      "ES"
+    ],
+    "views": "4,6 Mio.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/VBlxAP8hGZ8/hqdefault.jpg",
+    "summary": "Was passiert, wenn die mächtigste KI beschließt, dass die Menschheit die größte Gefahr ist? Ein erzählerisch geschlossener Dystopie-Thriller mit DE/ES-Tonspur."
+  },
+  {
+    "id": "total-pixel-space",
+    "title": "Total Pixel Space",
+    "creator": "Jacob Adler",
+    "year": 2024,
+    "url": "https://www.youtube.com/watch?v=zpAeygE4d1A",
+    "platform": "youtube",
+    "videoId": "zpAeygE4d1A",
+    "duration": "9:28",
+    "genre": "Experiment",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "102 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/zpAeygE4d1A/hqdefault.jpg",
+    "summary": "Grand-Prix-Gewinner beim Runway AI Film Festival 2025: ein Essay-Film über alle möglichen Bilder, die je existieren könnten – kurz, klug und wirklich anders."
+  },
+  {
+    "id": "tusk-hunters",
+    "title": "Tusk Hunters",
+    "creator": "Flick & Alan Xiao",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=z_fzsGHBnBc",
+    "platform": "youtube",
+    "videoId": "z_fzsGHBnBc",
+    "duration": "10:44",
+    "genre": "Horror",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "149 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/z_fzsGHBnBc/hqdefault.jpg",
+    "summary": "Mammut-Jäger an der arktischen Küste wecken etwas Uraltes: Lovecraft-Horror mit starker Atmosphäre und Landschaftsbildern."
   }
 ]
