@@ -502,5 +502,65 @@
     "embeddable": true,
     "thumbnail": "https://i.ytimg.com/vi/z_fzsGHBnBc/hqdefault.jpg",
     "summary": "Mammut-Jäger an der arktischen Küste wecken etwas Uraltes: Lovecraft-Horror mit starker Atmosphäre und Landschaftsbildern."
+  },
+  {
+    "id": "nightborne",
+    "title": "NIGHTBORNE",
+    "creator": "Neill Blomkamp (Barley Studios)",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=8Wbtt2JxP7g",
+    "platform": "youtube",
+    "videoId": "8Wbtt2JxP7g",
+    "duration": "13:07",
+    "genre": "Sci-Fi",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "309 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/8Wbtt2JxP7g/hqdefault.jpg",
+    "summary": "Vollständig KI-generierter 4K-Sci-Fi-Horror-Mockumentary von District-9-Regisseur Neill Blomkamp: Eine US-Pilotin gilt als gefallen, ihr Mann begräbt einen leeren Sarg – doch wiederentdeckte Bänder zeigen eine verstörend andere Wahrheit."
+  },
+  {
+    "id": "the-river-mother",
+    "title": "The River Mother",
+    "creator": "Thousand Words FilmS",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=J_G18bb0Izs",
+    "platform": "youtube",
+    "videoId": "J_G18bb0Izs",
+    "duration": "26:48",
+    "genre": "Fantasy",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "2,4 Mio.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/J_G18bb0Izs/hqdefault.jpg",
+    "summary": "Atmosphärische Dark-Fantasy aus den Sumpflanden der Reedlands: Eine einsame Fährfrau zieht in einer Sturmnacht ein seltsames Ei aus dem Fluss – was daraus schlüpft, nährt ihr Dorf, verängstigt die Ältesten und bedroht das ganze Tal."
+  },
+  {
+    "id": "eyes-and-ears",
+    "title": "EYES & EARS",
+    "creator": "JCG AI Visuals",
+    "year": 2026,
+    "url": "https://www.youtube.com/watch?v=7tDdu53RpSE",
+    "platform": "youtube",
+    "videoId": "7tDdu53RpSE",
+    "duration": "26:30",
+    "genre": "Dystopie",
+    "language": "Englisch",
+    "audioTracks": [
+      "EN"
+    ],
+    "views": "112 Tsd.",
+    "episodes": "Einzelfilm",
+    "embeddable": true,
+    "thumbnail": "https://i.ytimg.com/vi/7tDdu53RpSE/hqdefault.jpg",
+    "summary": "Beklemmend aktueller Überwachungs-Thriller im Jahr 2045: Pflicht-Implantate zeichnen alles auf, was Menschen sehen und hören – eine Gruppe von Rebellen ohne Implantate lebt im verlassenen U-Bahn-Netz, bis eine riskante Rettung alles auffliegen lässt."
   }
 ]
