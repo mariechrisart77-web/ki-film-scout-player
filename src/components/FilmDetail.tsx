@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { FEEDBACK_RATINGS } from '../model/film';
+import { platformName } from '../model/film';
 import type { FeedbackEntry, FeedbackRating, Film } from '../model/film';
+import Thumb from './Thumb';
 
 interface FilmDetailProps {
   film: Film;
@@ -19,6 +21,9 @@ function getEmbedUrl(film: Film): string | null {
   }
   if (film.platform === 'vimeo' && film.videoId) {
     return `https://player.vimeo.com/video/${encodeURIComponent(film.videoId)}?dnt=1`;
+  }
+  if (film.embedUrl && film.embedUrl.startsWith('https://')) {
+    return film.embedUrl;
   }
   return null;
 }
@@ -131,7 +136,7 @@ export default function FilmDetail({
           rel="noopener noreferrer"
           className="ytExternalBtn"
         >
-          Auf YouTube öffnen ↗
+          Auf {platformName(film.platform)} öffnen ↗
         </a>
       </div>
 
@@ -144,24 +149,21 @@ export default function FilmDetail({
                 src={embedUrl}
                 title={film.title}
                 className="playerIframe"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                 referrerPolicy="strict-origin-when-cross-origin"
                 allowFullScreen
               />
             ) : (
               <div className="nonEmbeddable">
-                <img
-                  src={film.thumbnail}
-                  alt={film.title}
-                  className="nonEmbeddable__bg"
-                />
+                <Thumb film={film} className="nonEmbeddable__bg" />
                 <div className="nonEmbeddable__overlay">
-                  <span className="nonEmbeddable__badge">YouTube-Einbettung deaktiviert</span>
+                  <span className="nonEmbeddable__badge">
+                    {film.adult ? '18+ · ' : ''}Einbettung auf {platformName(film.platform)} nicht verfügbar
+                  </span>
                   <h3>{film.title}</h3>
                   <p>
-                    Der Kanal <strong>{film.creator}</strong> hat die Einbettung auf externen
-                    Seiten deaktiviert. Du kannst den Film mit einem Klick direkt auf YouTube
-                    ansehen.
+                    Dieser Titel lässt sich hier nicht direkt einbetten. Du kannst ihn mit
+                    einem Klick direkt auf {platformName(film.platform)} ansehen.
                   </p>
                   <a
                     href={film.url}
@@ -169,7 +171,7 @@ export default function FilmDetail({
                     rel="noopener noreferrer"
                     className="primaryCta"
                   >
-                    Direkt auf YouTube ansehen ↗
+                    Direkt auf {platformName(film.platform)} ansehen ↗
                   </a>
                 </div>
               </div>
@@ -190,7 +192,7 @@ export default function FilmDetail({
                 rel="noopener noreferrer"
                 className="ytSecondaryLink"
               >
-                Auf YouTube öffnen ↗
+                Auf {platformName(film.platform)} öffnen ↗
               </a>
             </div>
 
@@ -198,9 +200,13 @@ export default function FilmDetail({
               <span className="metaPill metaPill--genre">{film.genre}</span>
               <span className="metaPill">⏱ {film.duration}</span>
               <span className="metaPill">🎬 {film.episodes}</span>
-              <span className="metaPill">
-                🔊 Tonspuren: {film.audioTracks.join(' / ')}
-              </span>
+              {film.adult && <span className="metaPill metaPill--adult">18+</span>}
+              {film.audioTracks.length > 0 && (
+                <span className="metaPill">🔊 Tonspuren: {film.audioTracks.join(' / ')}</span>
+              )}
+              {film.platform !== 'youtube' && (
+                <span className="metaPill">▶ {platformName(film.platform)}</span>
+              )}
             </div>
 
             <p className="filmInfoCard__summary">{film.summary}</p>
@@ -287,12 +293,7 @@ export default function FilmDetail({
                   onClick={() => onSelectFilm(other)}
                 >
                   <div className="sidebarItem__thumbWrap">
-                    <img
-                      src={other.thumbnail}
-                      alt={other.title}
-                      className="sidebarItem__thumb"
-                      loading="lazy"
-                    />
+                    <Thumb film={other} className="sidebarItem__thumb" />
                     <span className="sidebarItem__duration">{other.duration}</span>
                   </div>
                   <div className="sidebarItem__info">
@@ -301,7 +302,7 @@ export default function FilmDetail({
                       {other.creator} · {other.genre}
                     </span>
                     <span className="sidebarItem__tracks">
-                      {other.audioTracks.join(' / ')}
+                      {other.audioTracks.length > 0 ? other.audioTracks.join(' / ') : platformName(other.platform)}
                       {fb ? ` · ${fb.rating.split(' ')[0]}` : ''}
                     </span>
                   </div>

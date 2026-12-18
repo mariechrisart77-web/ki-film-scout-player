@@ -26,6 +26,24 @@ export interface Film {
   embeddable: boolean;
   thumbnail: string;
   summary: string;
+  /** 18+-Inhalt: wird nur angezeigt, wenn der 18+-Schalter aktiv ist. */
+  adult?: boolean;
+  /** Direkte Embed-URL für Nicht-YouTube-Plattformen (nur genutzt, wenn embeddable === true). */
+  embedUrl?: string;
+}
+
+const PLATFORM_NAMES: Record<string, string> = {
+  youtube: 'YouTube',
+  vimeo: 'Vimeo',
+  eporner: 'Eporner',
+  xvideos: 'Xvideos',
+  pornhub: 'Pornhub',
+  xhamster: 'xHamster',
+  spankbang: 'SpankBang',
+};
+
+export function platformName(platform: string): string {
+  return PLATFORM_NAMES[platform] ?? (platform ? platform.charAt(0).toUpperCase() + platform.slice(1) : 'der Plattform');
 }
 
 export interface FeedbackEntry {

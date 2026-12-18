@@ -10,6 +10,15 @@ import FilmCard from './components/FilmCard';
 import FilmDetail from './components/FilmDetail';
 
 type AudioFilter = 'all' | 'DE' | 'ES' | 'EN_ONLY';
+type AdultMode = 'off' | 'all' | 'only';
+
+const ADULT_MODES: { id: AdultMode; label: string }[] = [
+  { id: 'off', label: 'Aus' },
+  { id: 'all', label: 'Alle inkl. 18+' },
+  { id: 'only', label: 'Nur 18+' },
+];
+
+const isAdultGenre = (g: string) => g.startsWith('18+');
 
 const AUDIO_FILTERS: { id: AudioFilter; label: string }[] = [
   { id: 'all', label: 'Alle Tonspuren' },
@@ -34,6 +43,8 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [genreFilter, setGenreFilter] = useState<string>('Alle');
   const [audioFilter, setAudioFilter] = useState<AudioFilter>('all');
+  // 18+ ist standardmäßig AUS.
+  const [adultMode, setAdultMode] = useState<AdultMode>('off');
   const [selectedFilmId, setSelectedFilmId] = useState<string | null>(() => readFilmIdFromHash());
   const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackEntry>>(() =>
     loadLocalFeedback()
@@ -83,14 +94,44 @@ export default function App() {
 
   const genres = useMemo(() => {
     const base = ['Sci-Fi', 'Dystopie', 'Satire'];
-    const dynamic = films.map((f) => f.genre).filter((g) => g && !base.includes(g));
-    return ['Alle', ...base, ...Array.from(new Set(dynamic))];
-  }, [films]);
+    const pool = films.filter((f) => {
+      if (adultMode === 'off') return !f.adult;
+      if (adultMode === 'only') return Boolean(f.adult);
+      return true;
+    });
+    const dynamic = pool
+      .map((f) => f.genre)
+      .filter((g) => g && !base.includes(g) && !isAdultGenre(g));
+    const adultGenres =
+      adultMode === 'off'
+        ? []
+        : Array.from(new Set(films.filter((f) => f.adult).map((f) => f.genre).filter(Boolean)));
+    if (adultMode === 'only') return ['Alle', ...adultGenres];
+    return ['Alle', ...base, ...Array.from(new Set(dynamic)), ...adultGenres];
+  }, [films, adultMode]);
+
+  const changeAdultMode = useCallback(
+    (mode: AdultMode) => {
+      setAdultMode(mode);
+      setGenreFilter((g) => {
+        if (mode === 'off' && isAdultGenre(g)) return 'Alle';
+        if (mode === 'only' && g !== 'Alle' && !isAdultGenre(g)) return 'Alle';
+        return g;
+      });
+    },
+    []
+  );
+
+  const adultCount = useMemo(() => films.filter((f) => f.adult).length, [films]);
 
   const filteredFilms = useMemo(() => {
     const q = search.trim().toLowerCase();
     return films.filter((film) => {
+      if (adultMode === 'off' && film.adult) return false;
+      if (adultMode === 'only' && !film.adult) return false;
       if (genreFilter !== 'Alle' && film.genre !== genreFilter) return false;
+      // 18+-Titel haben keine Sprach-Tonspuren; der Tonspur-Filter gilt nur für SFW-Titel.
+      if (!film.adult) {
       if (audioFilter === 'DE' && !film.audioTracks.includes('DE')) return false;
       if (audioFilter === 'ES' && !film.audioTracks.includes('ES')) return false;
       if (
@@ -98,6 +139,7 @@ export default function App() {
         (film.audioTracks.includes('DE') || film.audioTracks.includes('ES'))
       ) {
         return false;
+      }
       }
       if (!q) return true;
       return (
@@ -107,7 +149,7 @@ export default function App() {
         film.summary.toLowerCase().includes(q)
       );
     });
-  }, [films, genreFilter, audioFilter, search]);
+  }, [films, genreFilter, audioFilter, search, adultMode]);
 
   const selectedFilm = useMemo(
     () => (selectedFilmId ? films.find((f) => f.id === selectedFilmId) ?? null : null),
@@ -115,8 +157,15 @@ export default function App() {
   );
 
   const otherFilms = useMemo(
-    () => (selectedFilm ? films.filter((f) => f.id !== selectedFilm.id) : []),
-    [films, selectedFilm]
+    () =>
+      selectedFilm
+        ? films.filter(
+            (f) =>
+              f.id !== selectedFilm.id &&
+              (selectedFilm.adult || adultMode !== 'off' || !f.adult)
+          )
+        : [],
+    [films, selectedFilm, adultMode]
   );
 
   const ratedCount = Object.keys(feedbackMap).length;
@@ -219,6 +268,26 @@ export default function App() {
                 ))}
               </div>
 
+              {adultCount > 0 && (
+                <div className="chipRow adultRow" role="group" aria-label="18+-Inhalte">
+                  <span className="adultRow__label">🔞 18+</span>
+                  {ADULT_MODES.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      aria-pressed={adultMode === m.id}
+                      className={`filterChip filterChip--adult ${
+                        adultMode === m.id ? 'filterChip--activeAdult' : ''
+                      }`}
+                      onClick={() => changeAdultMode(m.id)}
+                    >
+                      {m.label}
+                      {m.id === 'only' ? ` (${adultCount})` : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="chipRow" role="group" aria-label="Tonspur filtern">
                 {AUDIO_FILTERS.map((af) => (
                   <button
@@ -240,7 +309,7 @@ export default function App() {
                 {filteredFilms.length} {filteredFilms.length === 1 ? 'Film' : 'Filme'}
                 {genreFilter !== 'Alle' ? ` · ${genreFilter}` : ''}
               </span>
-              {(genreFilter !== 'Alle' || audioFilter !== 'all' || search) && (
+              {(genreFilter !== 'Alle' || audioFilter !== 'all' || search || adultMode !== 'off') && (
                 <button
                   type="button"
                   className="resetFiltersBtn"
@@ -248,6 +317,7 @@ export default function App() {
                     setGenreFilter('Alle');
                     setAudioFilter('all');
                     setSearch('');
+                    setAdultMode('off');
                   }}
                 >
                   Filter zurücksetzen
@@ -289,7 +359,7 @@ export default function App() {
       </main>
 
       <footer className="appFooter">
-        <span>KI-Film-Scout · {films.length} kuratierte Top-Titel</span>
+        <span>KI-Film-Scout · {films.filter((f) => !f.adult).length} kuratierte Top-Titel{adultMode !== 'off' ? ` + ${adultCount} Titel 18+` : ''}</span>
         <button
           type="button"
           className="footerExportLink"

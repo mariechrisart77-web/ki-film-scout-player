@@ -1,4 +1,6 @@
 import type { FeedbackEntry, Film } from '../model/film';
+import { platformName } from '../model/film';
+import Thumb from './Thumb';
 
 interface FilmCardProps {
   film: Film;
@@ -30,12 +32,7 @@ export default function FilmCard({ film, feedback, onSelect }: FilmCardProps) {
       aria-label={`${film.title} von ${film.creator} ansehen`}
     >
       <div className="filmCard__thumbWrap">
-        <img
-          src={film.thumbnail}
-          alt={film.title}
-          className="filmCard__thumb"
-          loading="lazy"
-        />
+        <Thumb film={film} className="filmCard__thumb" />
 
         <div className="filmCard__topBadges">
           {dubbedTracks.length > 0 && (
@@ -43,9 +40,14 @@ export default function FilmCard({ film, feedback, onSelect }: FilmCardProps) {
               {dubbedTracks.join(' · ')} Tonspur
             </span>
           )}
+          {film.adult && (
+            <span className="adultBadge" title="Nur für Erwachsene">
+              18+
+            </span>
+          )}
           {!film.embeddable && (
-            <span className="externalBadge" title="Direkt auf YouTube abspielbar">
-              YouTube ↗
+            <span className="externalBadge" title={`Direkt auf ${platformName(film.platform)} abspielbar`}>
+              {platformName(film.platform)} ↗
             </span>
           )}
         </div>
