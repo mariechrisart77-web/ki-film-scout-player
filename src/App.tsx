@@ -6,6 +6,7 @@ import {
   saveLocalFeedbackEntry,
   exportFeedbackJson,
 } from './lib/feedbackStore';
+import { loadWatchedIds, saveWatchedIds } from './lib/watchedStore';
 import FilmCard from './components/FilmCard';
 import FilmDetail from './components/FilmDetail';
 
@@ -35,6 +36,17 @@ function readFilmIdFromHash(): string | null {
   return null;
 }
 
+interface RefreshResponse {
+  ok: boolean;
+  removedCount: number;
+  removedIds?: string[];
+  addedFromQueueCount: number;
+  remainingQueue: number;
+  webhookTriggered: boolean;
+  films: Film[];
+  error?: string;
+}
+
 export default function App() {
   const [films, setFilms] = useState<Film[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,6 +61,12 @@ export default function App() {
   const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackEntry>>(() =>
     loadLocalFeedback()
   );
+  const [watchedIds, setWatchedIds] = useState<string[]>(() => loadWatchedIds());
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshToast, setRefreshToast] = useState<{
+    type: 'success' | 'error';
+    text: string;
+  } | null>(null);
 
   const fetchFilms = useCallback(async () => {
     setLoading(true);
@@ -92,35 +110,97 @@ export default function App() {
     setFeedbackMap(saveLocalFeedbackEntry(entry));
   }, []);
 
+  const handleToggleWatched = useCallback((filmId: string) => {
+    setWatchedIds((prev) => {
+      const exists = prev.includes(filmId);
+      const next = exists ? prev.filter((id) => id !== filmId) : [...prev, filmId];
+      return saveWatchedIds(next);
+    });
+  }, []);
+
+  const watchedInCatalogCount = useMemo(
+    () => films.filter((f) => watchedIds.includes(f.id)).length,
+    [films, watchedIds]
+  );
+
+  const handleRefreshCatalog = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshToast(null);
+    try {
+      const res = await fetch('/api/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          watchedIds,
+          currentIds: films.map((f) => f.id),
+        }),
+      });
+      const data = (await res.json()) as RefreshResponse;
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+
+      const nextFilms = Array.isArray(data.films) ? data.films : [];
+      setFilms(nextFilms);
+
+      // Entfernte Filme aus watchedIds bereinigen
+      const removedSet = new Set(data.removedIds ?? []);
+      setWatchedIds((prev) => saveWatchedIds(prev.filter((id) => !removedSet.has(id))));
+
+      if (selectedFilmId && removedSet.has(selectedFilmId)) {
+        handleBack();
+      }
+
+      let msg = '';
+      if (data.addedFromQueueCount > 0 && data.webhookTriggered) {
+        msg = `${data.removedCount} alte Filme entfernt, ${data.addedFromQueueCount} neue geladen – Nachschub-Scout wurde außerdem automatisch gestartet.`;
+      } else if (data.addedFromQueueCount > 0) {
+        msg = `${data.removedCount} alte Filme entfernt, ${data.addedFromQueueCount} neue Filme sofort geladen.`;
+      } else if (data.webhookTriggered) {
+        msg = `${data.removedCount} alte Filme entfernt – KI-Film-Scout sucht gerade automatisch neue Filme und spielt sie in wenigen Minuten ein.`;
+      } else {
+        msg = `${data.removedCount} alte Filme entfernt. Nachschub wird beim nächsten Scout-Lauf ergänzt.`;
+      }
+      setRefreshToast({ type: 'success', text: msg });
+    } catch (err) {
+      setRefreshToast({
+        type: 'error',
+        text:
+          err instanceof Error
+            ? `Aktualisierung fehlgeschlagen: ${err.message}`
+            : 'Aktualisierung fehlgeschlagen.',
+      });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, watchedIds, films, selectedFilmId, handleBack]);
+
   const genres = useMemo(() => {
-    const base = ['Sci-Fi', 'Dystopie', 'Satire'];
     const pool = films.filter((f) => {
       if (adultMode === 'off') return !f.adult;
       if (adultMode === 'only') return Boolean(f.adult);
       return true;
     });
-    const dynamic = pool
-      .map((f) => f.genre)
-      .filter((g) => g && !base.includes(g) && !isAdultGenre(g));
+    const sfwGenres = Array.from(
+      new Set(pool.map((f) => f.genre).filter((g) => g && !isAdultGenre(g)))
+    );
     const adultGenres =
       adultMode === 'off'
         ? []
         : Array.from(new Set(films.filter((f) => f.adult).map((f) => f.genre).filter(Boolean)));
     if (adultMode === 'only') return ['Alle', ...adultGenres];
-    return ['Alle', ...base, ...Array.from(new Set(dynamic)), ...adultGenres];
+    return ['Alle', ...sfwGenres, ...adultGenres];
   }, [films, adultMode]);
 
-  const changeAdultMode = useCallback(
-    (mode: AdultMode) => {
-      setAdultMode(mode);
-      setGenreFilter((g) => {
-        if (mode === 'off' && isAdultGenre(g)) return 'Alle';
-        if (mode === 'only' && g !== 'Alle' && !isAdultGenre(g)) return 'Alle';
-        return g;
-      });
-    },
-    []
-  );
+  const changeAdultMode = useCallback((mode: AdultMode) => {
+    setAdultMode(mode);
+    setGenreFilter((g) => {
+      if (mode === 'off' && isAdultGenre(g)) return 'Alle';
+      if (mode === 'only' && g !== 'Alle' && !isAdultGenre(g)) return 'Alle';
+      return g;
+    });
+  }, []);
 
   const adultCount = useMemo(() => films.filter((f) => f.adult).length, [films]);
 
@@ -130,16 +210,15 @@ export default function App() {
       if (adultMode === 'off' && film.adult) return false;
       if (adultMode === 'only' && !film.adult) return false;
       if (genreFilter !== 'Alle' && film.genre !== genreFilter) return false;
-      // 18+-Titel haben keine Sprach-Tonspuren; der Tonspur-Filter gilt nur für SFW-Titel.
       if (!film.adult) {
-      if (audioFilter === 'DE' && !film.audioTracks.includes('DE')) return false;
-      if (audioFilter === 'ES' && !film.audioTracks.includes('ES')) return false;
-      if (
-        audioFilter === 'EN_ONLY' &&
-        (film.audioTracks.includes('DE') || film.audioTracks.includes('ES'))
-      ) {
-        return false;
-      }
+        if (audioFilter === 'DE' && !film.audioTracks.includes('DE')) return false;
+        if (audioFilter === 'ES' && !film.audioTracks.includes('ES')) return false;
+        if (
+          audioFilter === 'EN_ONLY' &&
+          (film.audioTracks.includes('DE') || film.audioTracks.includes('ES'))
+        ) {
+          return false;
+        }
       }
       if (!q) return true;
       return (
@@ -209,17 +288,51 @@ export default function App() {
           <div className="headerActions">
             <button
               type="button"
+              className="refreshCatalogBtn"
+              onClick={handleRefreshCatalog}
+              disabled={refreshing || loading}
+              title={
+                watchedInCatalogCount > 0
+                  ? `Entfernt ${watchedInCatalogCount} als gesehen markierte Filme und lädt sofort neue nach`
+                  : 'Entfernt älteste Filme, lädt neue aus dem Vorrat und startet den Nachschub-Scout'
+              }
+            >
+              {refreshing
+                ? '⏳ Aktualisiere…'
+                : watchedInCatalogCount > 0
+                ? `🔄 Neue Filme & Alte raus (${watchedInCatalogCount})`
+                : '🔄 Neue Filme & Alte raus'}
+            </button>
+            <button
+              type="button"
               className="exportBtn"
               onClick={() => exportFeedbackJson(feedbackMap)}
               title="Alle Bewertungen als JSON herunterladen"
             >
-              Feedback exportieren (JSON){ratedCount > 0 ? ` (${ratedCount})` : ''}
+              Feedback (JSON){ratedCount > 0 ? ` (${ratedCount})` : ''}
             </button>
           </div>
         </div>
       </header>
 
       <main className="mainContent">
+        {refreshToast && (
+          <div
+            className={`refreshToast refreshToast--${refreshToast.type}`}
+            role="status"
+          >
+            <span>{refreshToast.text}</span>
+            <button
+              type="button"
+              className="refreshToast__close"
+              onClick={() => setRefreshToast(null)}
+              aria-label="Meldung schließen"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
         {loading ? (
           <div className="skeletonGrid" aria-label="Filme werden geladen">
             {Array.from({ length: 6 }).map((_, idx) => (
@@ -248,6 +361,8 @@ export default function App() {
             otherFilms={otherFilms}
             existingFeedback={feedbackMap[selectedFilm.id]}
             feedbackMap={feedbackMap}
+            watched={watchedIds.includes(selectedFilm.id)}
+            onToggleWatched={handleToggleWatched}
             onBack={handleBack}
             onSelectFilm={handleSelectFilm}
             onFeedbackSaved={handleFeedbackSaved}
@@ -308,6 +423,7 @@ export default function App() {
               <span>
                 {filteredFilms.length} {filteredFilms.length === 1 ? 'Film' : 'Filme'}
                 {genreFilter !== 'Alle' ? ` · ${genreFilter}` : ''}
+                {watchedInCatalogCount > 0 ? ` · ${watchedInCatalogCount} gesehen` : ''}
               </span>
               {(genreFilter !== 'Alle' || audioFilter !== 'all' || search || adultMode !== 'off') && (
                 <button
@@ -349,6 +465,8 @@ export default function App() {
                     key={film.id}
                     film={film}
                     feedback={feedbackMap[film.id]}
+                    watched={watchedIds.includes(film.id)}
+                    onToggleWatched={handleToggleWatched}
                     onSelect={handleSelectFilm}
                   />
                 ))}

@@ -5,6 +5,8 @@ import Thumb from './Thumb';
 interface FilmCardProps {
   film: Film;
   feedback?: FeedbackEntry;
+  watched: boolean;
+  onToggleWatched: (filmId: string) => void;
   onSelect: (film: Film) => void;
 }
 
@@ -14,12 +16,18 @@ function ratingBadgeClass(rating: FeedbackEntry['rating']): string {
   return 'ratingBadge ratingBadge--dislike';
 }
 
-export default function FilmCard({ film, feedback, onSelect }: FilmCardProps) {
+export default function FilmCard({
+  film,
+  feedback,
+  watched,
+  onToggleWatched,
+  onSelect,
+}: FilmCardProps) {
   const dubbedTracks = film.audioTracks.filter((t) => t === 'DE' || t === 'ES');
 
   return (
     <article
-      className="filmCard"
+      className={`filmCard ${watched ? 'filmCard--watched' : ''}`}
       onClick={() => onSelect(film)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
@@ -35,6 +43,11 @@ export default function FilmCard({ film, feedback, onSelect }: FilmCardProps) {
         <Thumb film={film} className="filmCard__thumb" />
 
         <div className="filmCard__topBadges">
+          {watched && (
+            <span className="watchedBadge" title="Als gesehen markiert">
+              ✓ Gesehen
+            </span>
+          )}
           {dubbedTracks.length > 0 && (
             <span className="audioBadge" title="YouTube-Tonspuren verfügbar">
               {dubbedTracks.join(' · ')} Tonspur
@@ -77,6 +90,20 @@ export default function FilmCard({ film, feedback, onSelect }: FilmCardProps) {
         </p>
 
         <p className="filmCard__summary">{film.summary}</p>
+
+        <div className="filmCard__footer">
+          <button
+            type="button"
+            className={`watchedToggleBtn ${watched ? 'watchedToggleBtn--active' : ''}`}
+            aria-pressed={watched}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleWatched(film.id);
+            }}
+          >
+            {watched ? '✓ Gesehen' : 'Als gesehen markieren'}
+          </button>
+        </div>
       </div>
     </article>
   );

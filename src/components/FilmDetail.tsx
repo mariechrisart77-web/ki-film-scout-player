@@ -9,6 +9,8 @@ interface FilmDetailProps {
   otherFilms: Film[];
   existingFeedback?: FeedbackEntry;
   feedbackMap: Record<string, FeedbackEntry>;
+  watched: boolean;
+  onToggleWatched: (filmId: string) => void;
   onBack: () => void;
   onSelectFilm: (film: Film) => void;
   onFeedbackSaved: (entry: FeedbackEntry) => void;
@@ -33,6 +35,8 @@ export default function FilmDetail({
   otherFilms,
   existingFeedback,
   feedbackMap,
+  watched,
+  onToggleWatched,
   onBack,
   onSelectFilm,
   onFeedbackSaved,
@@ -130,14 +134,24 @@ export default function FilmDetail({
         <button type="button" className="backBtn" onClick={onBack}>
           ← Alle Filme
         </button>
-        <a
-          href={film.url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ytExternalBtn"
-        >
-          Auf {platformName(film.platform)} öffnen ↗
-        </a>
+        <div className="detailPage__topActions">
+          <button
+            type="button"
+            className={`watchedToggleBtn ${watched ? 'watchedToggleBtn--active' : ''}`}
+            aria-pressed={watched}
+            onClick={() => onToggleWatched(film.id)}
+          >
+            {watched ? '✓ Gesehen' : 'Als gesehen markieren'}
+          </button>
+          <a
+            href={film.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ytExternalBtn"
+          >
+            Auf {platformName(film.platform)} öffnen ↗
+          </a>
+        </div>
       </div>
 
       <div className="detailLayout">
