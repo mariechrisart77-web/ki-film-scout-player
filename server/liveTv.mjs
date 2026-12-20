@@ -977,6 +977,22 @@ async function fetchGermanChannels() {
   return [];
 }
 
+const CURATED_MOVIE_CHANNELS = [
+  { id: 'es-fast-pluto-cine-accion', name: 'Pluto TV Cine Acción', country: 'ES', category: 'Kino & Serien', description: 'Actionfilme rund um die Uhr auf Spanisch – viel Tempo, Verfolgungsjagden und bekannte Stars.', streamUrl: 'https://jmp2.uk/plu-5dcb62e63d4d8f0009f36881.m3u8', source: 'Pluto TV ES' },
+  { id: 'es-fast-pluto-scifi', name: 'Pluto TV Sci-Fi', country: 'ES', category: 'Kino & Serien', description: 'Science-Fiction-Filme und -Serien auf Spanisch.', streamUrl: 'https://jmp2.uk/plu-5b4fc274694c027be6ed3eea.m3u8', source: 'Pluto TV ES' },
+  { id: 'es-fast-runtime-espanol', name: 'Runtime Español', country: 'ES', category: 'Kino & Serien', description: 'Spanischer 720p-Spielfilmsender mit Action, Thrillern und Hollywood-Titeln.', streamUrl: 'https://run-rt-uh-roku.otteravision.com/run/rt_uh/rt_uh.m3u8', source: 'Runtime' },
+  { id: 'de-fast-pluto-movies', name: 'Pluto TV Movies', country: 'DE', category: 'Kino & Serien', description: 'Deutscher Pluto-Hauptfilmkanal mit wechselnden Spielfilmen von Action bis Thriller.', streamUrl: 'https://jmp2.uk/plu-5c5c3b948002db3c3e0b262e.m3u8', source: 'Pluto TV DE' },
+  { id: 'de-fast-moviedome', name: 'Moviedome', country: 'DE', category: 'Kino & Serien', description: 'Deutscher 24/7-Spielfilmkanal mit Genre- und Action-Filmen.', streamUrl: 'https://jmp2.uk/plu-615c1e5ce3039400070a0547.m3u8', source: 'Pluto TV DE' },
+  { id: 'de-test-adultiptv-pornstar', name: 'AdultIPTV.net Pornstar (18+ Test)', country: 'DE', category: '18+ (Test)', description: 'Inoffizieller 18+-Teststream (720p HTTPS, ohne PIN) – zum Ausprobieren von Bild & Haltbarkeit.', streamUrl: 'https://cdn.adultiptv.net/pornstar.m3u8', source: 'AdultIPTV.net' },
+].map((c) => ({ ...c, logo: '', webUrl: '' }));
+
+function withCurated(list, country) {
+  const extra = CURATED_MOVIE_CHANNELS.filter((c) => c.country === country);
+  const ids = new Set(extra.map((c) => c.id));
+  const names = new Set(extra.map((c) => normalizeAlertText(c.name)));
+  return [...extra, ...list.filter((c) => !ids.has(c.id) && !names.has(normalizeAlertText(c.name)))];
+}
+
 export async function getLiveTvChannels() {
   const now = Date.now();
   if (channelsCache.data && now - channelsCache.fetchedAt < CHANNELS_TTL_MS) {
@@ -988,8 +1004,8 @@ export async function getLiveTvChannels() {
     fetchGermanChannels(),
   ]);
 
-  const esChannels = esResult.status === 'fulfilled' ? esResult.value : [];
-  const deChannels = deResult.status === 'fulfilled' ? deResult.value : [];
+  const esChannels = withCurated(esResult.status === 'fulfilled' ? esResult.value : [], 'ES');
+  const deChannels = withCurated(deResult.status === 'fulfilled' ? deResult.value : [], 'DE');
   const channels = [...esChannels, ...deChannels];
 
   const payload = {

@@ -47,6 +47,7 @@ const CATEGORY_ORDER = [
   'Crime & Polizei',
   'Action & Motor',
   'Kino & Serien',
+  '18+ (Test)',
   'Vollprogramm',
   'Nachrichten',
   'Doku & Wissen',
