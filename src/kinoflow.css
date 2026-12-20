@@ -4380,7 +4380,8 @@ body.kfCinemaOn :has(.kfPlayerWrap--cinema) {
 }
 
 .nsfwWallTile__title {
-  padding: 0 0.45rem 0.45rem;
+  margin: 0 0.45rem 0.45rem;
+  padding: 0;
   font-size: 0.72rem;
   font-weight: 600;
   line-height: 1.25;
