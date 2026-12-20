@@ -55,9 +55,8 @@ import FilmWallOverlay from './components/FilmWallOverlay';
 import LiveTvView from './components/LiveTvView';
 import ZappingView, { type ZapSourceMix } from './components/ZappingView';
 import SourcesView from './components/SourcesView';
-import NsfwView from './components/NsfwView';
 
-type TopTab = 'films' | 'nsfw' | 'zappen' | 'live-tv' | 'sources';
+type TopTab = 'films' | 'zappen' | 'live-tv' | 'sources';
 type MiniOwnerTab = 'films' | 'zappen' | 'live-tv' | null;
 type AudioFilter = 'all' | 'DE' | 'ES' | 'EN_ONLY';
 type AdultMode = 'off' | 'all' | 'only';
@@ -113,7 +112,6 @@ const AUDIO_FILTERS: { id: AudioFilter; label: string }[] = [
 function readTabFromHash(): TopTab {
   const h = window.location.hash;
   if (h === '#films' || h.startsWith('#film=')) return 'films';
-  if (h === '#18plus' || h === '#nsfw') return 'nsfw';
   if (h === '#zappen') return 'zappen';
   if (h === '#quellen') return 'sources';
   return 'live-tv';
@@ -149,7 +147,6 @@ export default function App() {
   const [adultMode, setAdultMode] = useState<AdultMode>('all');
   const [filmWallOpen, setFilmWallOpen] = useState(false);
   const [liveWallSignal, setLiveWallSignal] = useState(0);
-  const [nsfwWallSignal, setNsfwWallSignal] = useState(0);
   const [filmFilterSheetOpen, setFilmFilterSheetOpen] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('recommended');
   const [watchlistOnly, setWatchlistOnly] = useState(false);
@@ -723,9 +720,6 @@ export default function App() {
     if (tab === 'live-tv') {
       if (miniOwnerTab !== 'films') setSelectedFilmId(null);
       window.history.replaceState(null, '', '#live-tv');
-    } else if (tab === 'nsfw') {
-      if (miniOwnerTab !== 'films') setSelectedFilmId(null);
-      window.history.replaceState(null, '', '#18plus');
     } else if (tab === 'zappen') {
       if (miniOwnerTab !== 'films') setSelectedFilmId(null);
       window.history.replaceState(null, '', '#zappen');
@@ -772,7 +766,7 @@ export default function App() {
             <img src="/icons/favicon.svg?v=2" alt="" className="brandIconImg" width="34" height="34" />
             <span className="brandText">
               KinoFlow
-              <span className="brandSub">Live-TV · Filme · 18+ · Zappen</span>
+              <span className="brandSub">Live-TV · Filme · Zappen</span>
             </span>
           </button>
 
@@ -792,14 +786,6 @@ export default function App() {
               onClick={() => handleSwitchTab('films')}
             >
               🎬 Filme
-            </button>
-            <button
-              type="button"
-              className={`topTabBtn ${activeTab === 'nsfw' ? 'topTabBtn--active' : ''}`}
-              aria-pressed={activeTab === 'nsfw'}
-              onClick={() => handleSwitchTab('nsfw')}
-            >
-              🔞 18+
             </button>
             <button
               type="button"
@@ -844,33 +830,19 @@ export default function App() {
           )}
 
           <div className="headerActions">
-            {(activeTab === 'live-tv' || activeTab === 'films' || activeTab === 'nsfw') && (
+            {(activeTab === 'live-tv' || activeTab === 'films') && (
               <button
                 type="button"
                 className="headerWallBtn"
                 onClick={() => {
                   if (activeTab === 'live-tv') {
                     setLiveWallSignal((n) => n + 1);
-                  } else if (activeTab === 'nsfw') {
-                    setNsfwWallSignal((n) => n + 1);
                   } else {
                     setFilmWallOpen(true);
                   }
                 }}
-                aria-label={
-                  activeTab === 'live-tv'
-                    ? '8er-Live-Wall öffnen'
-                    : activeTab === 'nsfw'
-                    ? '8er-18+-Wall öffnen'
-                    : '8er-Film-Wall öffnen'
-                }
-                title={
-                  activeTab === 'live-tv'
-                    ? '8 Live-Sender als Kachel-Wall'
-                    : activeTab === 'nsfw'
-                    ? '8 Videos als Kachel-Wall'
-                    : '8 Filme als Kachel-Wall'
-                }
+                aria-label={activeTab === 'live-tv' ? '8er-Live-Wall öffnen' : '8er-Film-Wall öffnen'}
+                title={activeTab === 'live-tv' ? '8 Live-Sender als Kachel-Wall' : '8 Filme als Kachel-Wall'}
               >
                 ▦ 8er
               </button>
@@ -978,8 +950,6 @@ export default function App() {
             forceInlineSignal={forceInlineSignal}
           />
         )}
-
-        {activeTab === 'nsfw' && <NsfwView openWallSignal={nsfwWallSignal} />}
 
         {activeTab === 'sources' && (
           <SourcesView
@@ -1439,18 +1409,6 @@ export default function App() {
             </svg>
           </span>
           <span className="iosTabBar__label">Filme</span>
-        </button>
-
-        <button
-          type="button"
-          className={`iosTabBar__item ${activeTab === 'nsfw' ? 'iosTabBar__item--active' : ''}`}
-          onClick={() => handleSwitchTab('nsfw')}
-          aria-current={activeTab === 'nsfw' ? 'page' : undefined}
-        >
-          <span className="iosTabBar__icon iosTabBar__icon--18" aria-hidden="true">
-            <span className="iosTabBar__badge18">18+</span>
-          </span>
-          <span className="iosTabBar__label">18+</span>
         </button>
 
         <button
