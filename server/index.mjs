@@ -3,6 +3,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  createDefaultAlerts,
+  sanitizeAlerts,
+  normalizeAlertText,
+  getDmaxEpg,
+  getLiveTvChannels,
+  fetchExternalM3u,
+} from './liveTv.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -61,6 +69,7 @@ function defaultUserState() {
   return {
     watchedIds: [],
     watchlistIds: [],
+    alerts: createDefaultAlerts(),
     pinScope: 'off',
     pinSalt: '',
     pinHash: '',
@@ -78,6 +87,9 @@ async function loadUserState() {
     base.pinScope = ALLOWED_PIN_SCOPES.has(raw.pinScope) ? raw.pinScope : 'off';
     base.pinSalt = typeof raw.pinSalt === 'string' ? raw.pinSalt : '';
     base.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash : '';
+    if (Array.isArray(raw.alerts)) {
+      base.alerts = sanitizeAlerts(raw.alerts) ?? [];
+    }
     base.updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt;
   }
   userStateCache = base;
@@ -653,6 +665,163 @@ app.post('/api/feedback', async (req, res) => {
   } catch (err) {
     console.error('Failed to save feedback:', err);
     return res.status(500).json({ ok: false, error: 'Feedback konnte nicht gespeichert werden.' });
+  }
+});
+
+function formatAlertsPayload(state) {
+  const alerts = Array.isArray(state.alerts) ? state.alerts : [];
+  return {
+    alerts,
+    activeKeywords: alerts.filter((a) => a.enabled).map((a) => a.keyword),
+    updatedAt: state.updatedAt,
+  };
+}
+
+app.get('/api/alerts', async (_req, res) => {
+  try {
+    const state = await loadUserState();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(formatAlertsPayload(state));
+  } catch (err) {
+    console.error('Failed to read alerts:', err);
+    res.status(500).json({ ok: false, error: 'Benachrichtigungen konnten nicht geladen werden.' });
+  }
+});
+
+app.post('/api/alerts', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const action = typeof body.action === 'string' ? body.action.trim() : '';
+    const state = await loadUserState();
+    if (!Array.isArray(state.alerts)) {
+      state.alerts = createDefaultAlerts();
+    }
+
+    if (action === 'add') {
+      const keyword = typeof body.keyword === 'string' ? body.keyword.trim().slice(0, 80) : '';
+      if (!keyword) {
+        return res.status(400).json({ ok: false, error: 'Bitte einen Sendungsnamen oder Suchbegriff angeben.' });
+      }
+      const channel = body.channel === 'Alle Sender' ? 'Alle Sender' : 'DMAX España';
+      const norm = normalizeAlertText(keyword);
+      const existing = state.alerts.find(
+        (a) => normalizeAlertText(a.keyword) === norm && a.channel === channel
+      );
+      if (existing) {
+        existing.enabled = true;
+      } else {
+        const slug = norm.replace(/\s+/g, '-').slice(0, 36) || 'sendung';
+        state.alerts.push({
+          id: `alert-${slug}-${crypto.randomBytes(3).toString('hex')}`,
+          keyword,
+          channel,
+          enabled: true,
+          createdAt: new Date().toISOString(),
+        });
+      }
+      await saveUserState(state);
+      return res.json({ ok: true, ...formatAlertsPayload(state) });
+    }
+
+    if (action === 'toggle') {
+      const id = typeof body.id === 'string' ? body.id.trim() : '';
+      const target = state.alerts.find((a) => a.id === id);
+      if (!target) {
+        return res.status(404).json({ ok: false, error: 'Benachrichtigung nicht gefunden.' });
+      }
+      target.enabled = typeof body.enabled === 'boolean' ? body.enabled : !target.enabled;
+      await saveUserState(state);
+      return res.json({ ok: true, ...formatAlertsPayload(state) });
+    }
+
+    if (action === 'remove') {
+      const id = typeof body.id === 'string' ? body.id.trim() : '';
+      const before = state.alerts.length;
+      state.alerts = state.alerts.filter((a) => a.id !== id);
+      if (state.alerts.length === before) {
+        return res.status(404).json({ ok: false, error: 'Benachrichtigung nicht gefunden.' });
+      }
+      await saveUserState(state);
+      return res.json({ ok: true, ...formatAlertsPayload(state) });
+    }
+
+    if (action === 'reset-defaults') {
+      state.alerts = createDefaultAlerts();
+      await saveUserState(state);
+      return res.json({ ok: true, ...formatAlertsPayload(state) });
+    }
+
+    if (action === 'sync' && Array.isArray(body.alerts)) {
+      const sanitized = sanitizeAlerts(body.alerts);
+      if (sanitized !== null) {
+        state.alerts = sanitized;
+        await saveUserState(state);
+      }
+      return res.json({ ok: true, ...formatAlertsPayload(state) });
+    }
+
+    return res.status(400).json({
+      ok: false,
+      error: 'Unbekannte Aktion (add, toggle, remove, reset-defaults oder sync erwartet).',
+    });
+  } catch (err) {
+    console.error('Failed to update alerts:', err);
+    return res.status(500).json({ ok: false, error: 'Benachrichtigungen konnten nicht gespeichert werden.' });
+  }
+});
+
+app.get('/api/live-tv/dmax-epg', async (_req, res) => {
+  try {
+    const state = await loadUserState();
+    const alerts = Array.isArray(state.alerts) ? state.alerts : [];
+    const epg = await getDmaxEpg(alerts);
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(epg);
+  } catch (err) {
+    console.error('Failed to load DMAX EPG:', err);
+    res.json({
+      ok: false,
+      source: 'tdtchannels',
+      timezone: 'Europe/Madrid',
+      updatedAt: new Date().toISOString(),
+      current: null,
+      next: null,
+      upcoming: [],
+      matchedAlertsNow: [],
+      fallbackUrl: 'https://dmax.marca.com/programacion',
+      error: 'EPG konnte nicht geladen werden.',
+    });
+  }
+});
+
+app.get('/api/live-tv/channels', async (_req, res) => {
+  try {
+    const data = await getLiveTvChannels();
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(data);
+  } catch (err) {
+    console.error('Failed to load Live-TV channels:', err);
+    res.status(500).json({
+      ok: false,
+      updatedAt: new Date().toISOString(),
+      counts: { total: 0, ES: 0, DE: 0 },
+      channels: [],
+      error: 'Senderliste konnte nicht geladen werden.',
+    });
+  }
+});
+
+app.post('/api/live-tv/fetch-m3u', async (req, res) => {
+  try {
+    const url = typeof req.body?.url === 'string' ? req.body.url.trim() : '';
+    const result = await fetchExternalM3u(url);
+    if (!result.ok) {
+      return res.status(result.status || 400).json({ ok: false, error: result.error });
+    }
+    return res.json({ ok: true, content: result.content });
+  } catch (err) {
+    console.error('M3U proxy error:', err);
+    return res.status(500).json({ ok: false, error: 'Playlist konnte nicht abgerufen werden.' });
   }
 });
 

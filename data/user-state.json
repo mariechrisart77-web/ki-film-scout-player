@@ -1,8 +1,59 @@
 {
   "watchedIds": [],
   "watchlistIds": [],
+  "alerts": [
+    {
+      "id": "dmax-091-alerta-policia",
+      "keyword": "091: Alerta Policía",
+      "channel": "DMAX España",
+      "enabled": true,
+      "createdAt": "2026-12-20T14:40:58.791Z"
+    },
+    {
+      "id": "dmax-seprona",
+      "keyword": "Seprona",
+      "channel": "DMAX España",
+      "enabled": true,
+      "createdAt": "2026-12-20T14:40:58.791Z"
+    },
+    {
+      "id": "dmax-control-fronteras",
+      "keyword": "Control de Fronteras",
+      "channel": "DMAX España",
+      "enabled": true,
+      "createdAt": "2026-12-20T14:40:58.791Z"
+    },
+    {
+      "id": "dmax-control-carreteras",
+      "keyword": "Control de Carreteras",
+      "channel": "DMAX España",
+      "enabled": true,
+      "createdAt": "2026-12-20T14:40:58.791Z"
+    },
+    {
+      "id": "dmax-061",
+      "keyword": "061",
+      "channel": "DMAX España",
+      "enabled": true,
+      "createdAt": "2026-12-20T14:40:58.791Z"
+    },
+    {
+      "id": "dmax-062",
+      "keyword": "062",
+      "channel": "DMAX España",
+      "enabled": true,
+      "createdAt": "2026-12-20T14:40:58.791Z"
+    },
+    {
+      "id": "dmax-policia-en-accion",
+      "keyword": "Policía en acción",
+      "channel": "DMAX España",
+      "enabled": true,
+      "createdAt": "2026-12-20T14:40:58.791Z"
+    }
+  ],
   "pinScope": "off",
   "pinSalt": "",
   "pinHash": "",
-  "updatedAt": "2026-12-20T06:15:45.866Z"
+  "updatedAt": "2026-12-20T14:40:58.791Z"
 }

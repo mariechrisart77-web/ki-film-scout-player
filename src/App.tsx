@@ -32,7 +32,9 @@ import {
 import FilmCard from './components/FilmCard';
 import FilmDetail from './components/FilmDetail';
 import PinModal from './components/PinModal';
+import LiveTvView from './components/LiveTvView';
 
+type TopTab = 'films' | 'live-tv';
 type AudioFilter = 'all' | 'DE' | 'ES' | 'EN_ONLY';
 type AdultMode = 'off' | 'all' | 'only';
 
@@ -63,6 +65,10 @@ const AUDIO_FILTERS: { id: AudioFilter; label: string }[] = [
   { id: 'ES', label: 'ES-Tonspur' },
   { id: 'EN_ONLY', label: 'Nur Englisch' },
 ];
+
+function readTabFromHash(): TopTab {
+  return window.location.hash === '#live-tv' ? 'live-tv' : 'films';
+}
 
 function readFilmIdFromHash(): string | null {
   const hash = window.location.hash;
@@ -96,6 +102,7 @@ export default function App() {
   const [watchlistOnly, setWatchlistOnly] = useState(false);
   const [hideWatched, setHideWatched] = useState<boolean>(() => loadHideWatchedPref());
 
+  const [activeTab, setActiveTab] = useState<TopTab>(() => readTabFromHash());
   const [selectedFilmId, setSelectedFilmId] = useState<string | null>(() => readFilmIdFromHash());
   const [autoStartPlayback, setAutoStartPlayback] = useState(false);
   const [autoplay, setAutoplay] = useState<boolean>(() => loadAutoplayPref());
@@ -488,6 +495,19 @@ export default function App() {
     [nextFilm, handleSelectFilm]
   );
 
+  const handleSwitchTab = useCallback((tab: TopTab) => {
+    setActiveTab(tab);
+    if (tab === 'live-tv') {
+      setSelectedFilmId(null);
+      window.history.replaceState(null, '', '#live-tv');
+    } else {
+      if (window.location.hash === '#live-tv') {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const ratedCount = Object.keys(feedbackMap).length;
   const fullPlayerLocked = pinConfigured && pinScope === 'all' && !pinUnlocked;
 
@@ -519,7 +539,7 @@ export default function App() {
     <div className="appShell">
       <header className="topHeader">
         <div className="topHeader__inner">
-          <button type="button" className="brandBtn" onClick={handleBack}>
+          <button type="button" className="brandBtn" onClick={() => { setActiveTab('films'); handleBack(); }}>
             <span className="brandMark" aria-hidden="true">▶</span>
             <span className="brandText">
               KI-Film-Scout
@@ -527,7 +547,26 @@ export default function App() {
             </span>
           </button>
 
-          {!selectedFilm && (
+          <nav className="topTabSwitcher" aria-label="Bereiche">
+            <button
+              type="button"
+              className={`topTabBtn ${activeTab === 'films' ? 'topTabBtn--active' : ''}`}
+              aria-pressed={activeTab === 'films'}
+              onClick={() => handleSwitchTab('films')}
+            >
+              🎬 KI-Filme
+            </button>
+            <button
+              type="button"
+              className={`topTabBtn ${activeTab === 'live-tv' ? 'topTabBtn--active' : ''}`}
+              aria-pressed={activeTab === 'live-tv'}
+              onClick={() => handleSwitchTab('live-tv')}
+            >
+              📺 Live-TV &amp; DMAX
+            </button>
+          </nav>
+
+          {activeTab === 'films' && !selectedFilm && (
             <div className="searchBox">
               <span className="searchBox__icon" aria-hidden="true">⌕</span>
               <input
@@ -552,6 +591,7 @@ export default function App() {
           )}
 
           <div className="headerActions">
+            {activeTab === 'films' && (
             <button
               type="button"
               className="refreshCatalogBtn"
@@ -569,6 +609,7 @@ export default function App() {
                 ? `🔄 Neue Filme & Alte raus (${watchedInCatalogCount})`
                 : '🔄 Neue Filme & Alte raus'}
             </button>
+            )}
 
             {installPrompt && !isStandalone && (
               <button
@@ -620,7 +661,9 @@ export default function App() {
           </div>
         )}
 
-        {loading ? (
+        {activeTab === 'live-tv' ? (
+          <LiveTvView />
+        ) : loading ? (
           <div className="skeletonGrid" aria-label="Filme werden geladen">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div className="skeletonCard" key={idx}>
