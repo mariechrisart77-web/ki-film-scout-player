@@ -37,25 +37,44 @@ import {
 import SmartPlayer from './SmartPlayer';
 import LivePreviewCard from './LivePreviewCard';
 import RadioPlayerPanel from './RadioPlayerPanel';
+import LiveWallOverlay from './LiveWallOverlay';
 
 type CountryFilter = 'ALL' | ChannelCountry;
-type SortMode = 'recommended' | 'favorites' | 'live-epg' | 'az';
+type SortMode = 'category' | 'recommended' | 'favorites' | 'live-epg' | 'az';
 type RemoteSubTab = 'channels' | 'tonight' | 'dmax' | 'radio' | 'alerts' | 'm3u';
 type TonightFilter = 'ALL' | 'DMAX' | 'Crime & Polizei' | 'Kino & Serien' | 'Vollprogramm';
 
 const CATEGORY_ORDER = [
+  'Kino & Serien',
   'Crime & Polizei',
   'Action & Motor',
-  'Kino & Serien',
-  '18+ (Test)',
-  'Vollprogramm',
   'Nachrichten',
   'Doku & Wissen',
+  'Vollprogramm',
   'Sport',
   'Regional',
   'Musik & Kultur',
+  '18+ (Test)',
   'Eigene',
 ];
+
+const CATEGORY_ICON: Record<string, string> = {
+  'Kino & Serien': '🎬',
+  'Crime & Polizei': '🚔',
+  'Action & Motor': '🔥',
+  'Nachrichten': '📰',
+  'Doku & Wissen': '🌍',
+  'Vollprogramm': '📺',
+  'Sport': '⚽',
+  'Regional': '🗺️',
+  'Musik & Kultur': '🎵',
+  '18+ (Test)': '🔞',
+  'Eigene': '📁',
+};
+
+function getCategoryIcon(cat: string): string {
+  return CATEGORY_ICON[cat] || '📺';
+}
 
 function getCategoryRank(cat: string): number {
   const idx = CATEGORY_ORDER.indexOf(cat);
@@ -188,7 +207,17 @@ export default function LiveTvView({
   const [channelsError, setChannelsError] = useState<string | null>(null);
   const [countryFilter, setCountryFilter] = useState<CountryFilter>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
-  const [sortMode, setSortMode] = useState<SortMode>('recommended');
+  const [sortMode, setSortMode] = useState<SortMode>('category');
+  const [controlsOpen, setControlsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [wallOpen, setWallOpen] = useState(false);
+  const stickySearchRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (searchOpen) {
+      window.setTimeout(() => stickySearchRef.current?.focus(), 40);
+    }
+  }, [searchOpen]);
   const [channelSearch, setChannelSearch] = useState('');
   const [liveEpg, setLiveEpg] = useState<Record<string, LiveChannelEpgEntry>>({});
 
@@ -605,6 +634,29 @@ export default function LiveTvView({
     });
   }, [allChannels, countryFilter, categoryFilter, sortMode, channelSearch, reachableOnly, reachableIdSet, liveEpg, favoriteSet]);
 
+  // Grouped channels for "Nach Kategorie" view when Alle Kategorien is active
+  const groupedChannels = useMemo(() => {
+    const map = new Map<string, LiveChannel[]>();
+    for (const ch of filteredChannels) {
+      const cat = ch.category || 'Vollprogramm';
+      const arr = map.get(cat);
+      if (arr) arr.push(ch);
+      else map.set(cat, [ch]);
+    }
+    return Array.from(map.entries())
+      .sort(([a], [b]) => getCategoryRank(a) - getCategoryRank(b) || a.localeCompare(b, 'de'))
+      .map(([category, items]) => ({ category, items }));
+  }, [filteredChannels]);
+
+  // Pool for 6er-Live-Wall: prefer active non-failed channels, fallback to all non-failed
+  const wallChannelPool = useMemo(() => {
+    const failedSet = new Set(failedChannelIds);
+    const activeAlive = filteredChannels.filter((c) => !failedSet.has(c.id));
+    if (activeAlive.length >= 6) return activeAlive;
+    const allAlive = allChannels.filter((c) => !failedSet.has(c.id));
+    return allAlive.length > 0 ? allAlive : allChannels;
+  }, [filteredChannels, allChannels, failedChannelIds]);
+
   // Channel list used for ◀ Zurück / ▶ Nächster remote stepping
   const remoteChannelPool = useMemo(() => {
     const base = filteredChannels.length > 0 ? filteredChannels : allChannels;
@@ -1003,8 +1055,8 @@ export default function LiveTvView({
 
   return (
     <div className={`remoteLivePage ${hiddenForMini ? 'kfTabHiddenForMini' : ''}`}>
-      {/* 1. TOP INLINE 16:9 TV SCREEN — IMMEDIATELY VISIBLE WITHOUT SCROLLING */}
-      <section className="remotePlayerCard" aria-label="Live-TV Player">
+      {/* 1. SLIM STICKY TOP SHELL — ONLY VIDEO + 1-LINE ACTION BAR STAYS PINNED */}
+      <section className="liveStickyShell" aria-label="Live-TV Player">
         <div className="remoteStage remoteStage--smart">
           {nowPlaying?.kind === 'channel' ? (
             <SmartPlayer
@@ -1013,6 +1065,7 @@ export default function LiveTvView({
               channel={nowPlaying.channel}
               title={nowPlaying.channel.name}
               startupTimeoutMs={7000}
+              controlsVisible={controlsOpen}
               onPlaying={() => {
                 autoSkipStreakRef.current = 0;
               }}
@@ -1029,6 +1082,7 @@ export default function LiveTvView({
               youtubeId={nowPlaying.episode.youtubeId}
               title={nowPlaying.episode.title}
               autoplay
+              controlsVisible={controlsOpen}
               onMiniChange={onMiniChange}
               onExpandFromMini={onExpandFromMini}
               onCloseMini={() => setNowPlaying(null)}
@@ -1049,76 +1103,166 @@ export default function LiveTvView({
           )}
         </div>
 
-        {/* Crisp 1-line "Now Playing" bar */}
-        <div className="remoteNowBar">
+        {/* Single compact 40px action bar directly under the video */}
+        <div className="liveSlimBar">
           <span
-            className={`remoteNowBar__badge ${
-              nowPlaying?.kind === 'episode' ? 'remoteNowBar__badge--dmax' : ''
+            className={`liveSlimBar__badge ${
+              nowPlaying?.kind === 'episode' ? 'liveSlimBar__badge--dmax' : ''
             }`}
           >
             {nowBadge}
           </span>
-          <span className="remoteNowBar__title" title={nowTitle}>
+          <span className="liveSlimBar__title" title={nowTitle}>
             {nowTitle}
           </span>
-          {onStartZapping && (
+          <div className="liveSlimBar__actions">
             <button
               type="button"
-              className="remoteNowBar__zapPill"
-              onClick={() => onStartZapping('live-tv')}
-              title="In den Zapping-Modus wechseln"
+              className={`liveSlimBtn ${searchOpen || channelSearch.trim() ? 'liveSlimBtn--active' : ''}`}
+              onClick={() => {
+                setSearchOpen((prev) => {
+                  const next = !prev;
+                  if (next && subTab !== 'channels') setSubTab('channels');
+                  return next;
+                });
+              }}
+              aria-label="Sender suchen"
+              aria-expanded={searchOpen}
+              title="Sender suchen"
             >
-              ⚡
+              🔍
             </button>
-          )}
+            <button
+              type="button"
+              className="liveSlimBtn liveSlimBtn--wall"
+              onClick={() => setWallOpen(true)}
+              aria-label="6er-Live-Wall öffnen"
+              title="6 Sender gleichzeitig als Live-Vorschau"
+            >
+              📺 6er
+            </button>
+            <button
+              type="button"
+              className={`liveSlimBtn ${controlsOpen ? 'liveSlimBtn--active' : ''}`}
+              onClick={() => setControlsOpen((v) => !v)}
+              aria-label="Player-Steuerung ein- oder ausblenden"
+              aria-expanded={controlsOpen}
+              title="Steuerung, Fernbedienung & Untertitel"
+            >
+              🎛
+            </button>
+          </div>
         </div>
 
-        {remoteToast && (
-          <div className="remoteToast" role="status">
-            {remoteToast}
+        {/* Always-reachable sticky search bar (0px height when closed) */}
+        {searchOpen && (
+          <div className="liveStickySearch">
+            <input
+              ref={stickySearchRef}
+              type="search"
+              value={channelSearch}
+              onChange={(e) => {
+                setChannelSearch(e.target.value);
+                if (subTab !== 'channels') setSubTab('channels');
+              }}
+              placeholder="Sender oder Sendung suchen…"
+              className="liveStickySearch__input"
+              aria-label="Sender durchsuchen"
+            />
+            <span className="liveStickySearch__count" aria-live="polite">
+              {filteredChannels.length}
+            </span>
+            <button
+              type="button"
+              className="liveStickySearch__close"
+              onClick={() => {
+                setChannelSearch('');
+                setSearchOpen(false);
+              }}
+              aria-label="Suche schließen"
+            >
+              ✕
+            </button>
           </div>
         )}
 
-        {/* 2. SIMPLE THUMB-FRIENDLY TV REMOTE BAR */}
-        <div className="remoteControls" role="group" aria-label="Fernbedienung">
-          <button
-            type="button"
-            className="remoteBtn"
-            onClick={() => stepRemote(-1, true)}
-            disabled={remoteChannelPool.length === 0 && nowPlaying?.kind !== 'episode'}
-          >
-            <span aria-hidden="true">◀</span>
-            <span>Zurück</span>
-          </button>
+        {remoteToast && (
+          <div className="remoteToast remoteToast--slim" role="status">
+            <span className="remoteToast__text">{remoteToast}</span>
+            <button
+              type="button"
+              className="remoteToast__next"
+              onClick={() => stepRemote(1, true)}
+            >
+              ▶ Weiter
+            </button>
+          </div>
+        )}
 
-          <button
-            type="button"
-            className="remoteBtn remoteBtn--primary"
-            onClick={() => stepRemote(1, true)}
-            disabled={remoteChannelPool.length === 0 && nowPlaying?.kind !== 'episode'}
-          >
-            <span>Nächster</span>
-            <span aria-hidden="true">▶</span>
-          </button>
+        {/* Collapsible TV Remote Drawer (collapsed by default so scrolling has ~65% free space) */}
+        {controlsOpen && (
+          <div className="liveControlsDrawer" role="group" aria-label="Fernbedienung">
+            <button
+              type="button"
+              className="remoteBtn"
+              onClick={() => stepRemote(-1, true)}
+              disabled={remoteChannelPool.length === 0 && nowPlaying?.kind !== 'episode'}
+            >
+              <span aria-hidden="true">◀</span>
+              <span>Zurück</span>
+            </button>
 
-          <button
-            type="button"
-            className={`remoteBtn remoteBtn--scan ${scanBusy ? 'remoteBtn--busy' : ''}`}
-            onClick={handleRunChannelScan}
-            disabled={scanBusy}
-            title="Prüft alle Sender auf erreichbare Live-Streams"
-          >
-            <span>{scanBusy ? '⏳' : '🔍'}</span>
-            <span>
-              {scanBusy
-                ? 'Prüfe…'
-                : scanResult
-                ? `Suchlauf (${scanResult.reachableCount})`
-                : 'Suchlauf'}
-            </span>
-          </button>
-        </div>
+            <button
+              type="button"
+              className="remoteBtn remoteBtn--primary"
+              onClick={() => stepRemote(1, true)}
+              disabled={remoteChannelPool.length === 0 && nowPlaying?.kind !== 'episode'}
+            >
+              <span>Nächster</span>
+              <span aria-hidden="true">▶</span>
+            </button>
+
+            <button
+              type="button"
+              className={`remoteBtn remoteBtn--scan ${scanBusy ? 'remoteBtn--busy' : ''}`}
+              onClick={handleRunChannelScan}
+              disabled={scanBusy}
+              title="Prüft alle Sender auf erreichbare Live-Streams"
+            >
+              <span>{scanBusy ? '⏳' : '📡'}</span>
+              <span>
+                {scanBusy
+                  ? 'Prüfe…'
+                  : scanResult
+                  ? `Live (${scanResult.reachableCount})`
+                  : 'Suchlauf'}
+              </span>
+            </button>
+
+            {onStartZapping && (
+              <button
+                type="button"
+                className="remoteBtn remoteBtn--zap"
+                onClick={() => onStartZapping('live-tv')}
+                title="In den Zapping-Modus wechseln"
+              >
+                ⚡
+              </button>
+            )}
+          </div>
+        )}
       </section>
+
+      {/* 2a. 6ER-LIVE-WALL MULTI-VIEW OVERLAY */}
+      {wallOpen && (
+        <LiveWallOverlay
+          channels={wallChannelPool}
+          favoriteChannels={favoriteChannelObjects}
+          currentChannelId={nowPlaying?.kind === 'channel' ? nowPlaying.channel.id : undefined}
+          onSelectChannel={(ch) => handleSelectChannel(ch, false)}
+          onClose={() => setWallOpen(false)}
+        />
+      )}
 
       {/* 2b. PORTRAIT LIVE-VORSCHAU (MUTED SECOND CHANNEL BELOW MAIN PLAYER) */}
       {previewChannel && (
@@ -1136,7 +1280,16 @@ export default function LiveTvView({
       {/* 2c. ⭐ FAVORITEN-LEISTE (HORIZONTAL SCROLLABLE CHIP BAR) */}
       {favoriteChannelObjects.length > 0 && (
         <section className="favBar" aria-label="Favoriten-Sender">
-          <span className="favBar__label">⭐ Favoriten</span>
+          <div className="favBar__headRow">
+            <span className="favBar__label">⭐ Favoriten</span>
+            <button
+              type="button"
+              className="favBar__wallBtn"
+              onClick={() => setWallOpen(true)}
+            >
+              📺 6er-Wall
+            </button>
+          </div>
           <div className="favBar__chips">
             {favoriteChannelObjects.map((ch) => {
               const isSelected = nowPlaying?.kind === 'channel' && nowPlaying.channel.id === ch.id;
@@ -1267,6 +1420,13 @@ export default function LiveTvView({
               <div className="tvGuideSortBar" role="group" aria-label="Sender sortieren">
                 <button
                   type="button"
+                  className={`tvGuideSortBtn ${sortMode === 'category' ? 'tvGuideSortBtn--active' : ''}`}
+                  onClick={() => setSortMode('category')}
+                >
+                  Nach Kategorie
+                </button>
+                <button
+                  type="button"
                   className={`tvGuideSortBtn ${sortMode === 'recommended' ? 'tvGuideSortBtn--active' : ''}`}
                   onClick={() => setSortMode('recommended')}
                 >
@@ -1314,7 +1474,7 @@ export default function LiveTvView({
                     className={`tvGuideCatChip ${categoryFilter === cat.name ? 'tvGuideCatChip--active' : ''}`}
                     onClick={() => setCategoryFilter(cat.name)}
                   >
-                    {cat.name} <span className="tvGuideCatChip__cnt">{cat.count}</span>
+                    {getCategoryIcon(cat.name)} {cat.name} <span className="tvGuideCatChip__cnt">{cat.count}</span>
                   </button>
                 ))}
               </div>
@@ -1339,6 +1499,139 @@ export default function LiveTvView({
               {countryFilter === 'CUSTOM'
                 ? 'Noch keine eigenen Sender. Tippe oben auf „📁 Eigene“, um einen Stream-Link hinzuzufügen.'
                 : 'Keine Sender für diese Auswahl gefunden.'}
+            </div>
+          ) : sortMode === 'category' && categoryFilter === 'ALL' ? (
+            <div className="tvGuideGrouped">
+              {groupedChannels.map((group) => (
+                <div key={group.category} className="tvCatSection">
+                  <div className="tvCatGroupHeader">
+                    <span className="tvCatGroupHeader__title">
+                      {getCategoryIcon(group.category)} {group.category}
+                    </span>
+                    <span className="tvCatGroupHeader__count">{group.items.length}</span>
+                  </div>
+                  <div className="tvGuideList">
+                    {group.items.map((ch) => {
+                const isSelected =
+                  nowPlaying?.kind === 'channel' && nowPlaying.channel.id === ch.id;
+                const isPrev = previewChannel?.id === ch.id;
+                const isFailed = failedChannelIds.includes(ch.id);
+                const flag = ch.country === 'ES' ? '🇪🇸' : ch.country === 'DE' ? '🇩🇪' : '📁';
+                const chEpg = liveEpg[ch.id];
+                const nowProg = chEpg?.now ?? null;
+                const nextProg = chEpg?.next ?? null;
+
+                return (
+                  <div
+                    key={ch.id}
+                    className={`tvGuideRow ${isSelected ? 'tvGuideRow--active' : ''} ${
+                      isFailed ? 'tvGuideRow--dim' : ''
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      className="tvGuideRow__main"
+                      onClick={() => handleSelectChannel(ch, false)}
+                    >
+                      <span className="tvGuideRow__logoWrap">
+                        {ch.logo ? (
+                          <img
+                            src={ch.logo}
+                            alt=""
+                            className="tvGuideRow__logo"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="tvGuideRow__flag">{flag}</span>
+                        )}
+                      </span>
+
+                      <span className="tvGuideRow__body">
+                        <span className="tvGuideRow__head">
+                          <span className="tvGuideRow__name">{ch.name}</span>
+                          <span className="tvGuideRow__cat">
+                            {flag} {ch.category}
+                          </span>
+                          {isSelected && (
+                            <span className="tvGuideRow__liveBadge">● Live</span>
+                          )}
+                        </span>
+
+                        {nowProg ? (
+                          <span className="tvGuideRow__epg">
+                            <span className="tvGuideRow__epgTop">
+                              <span className="tvGuideRow__showTitle">{nowProg.title}</span>
+                              <span className="tvGuideRow__showMeta">
+                                noch {nowProg.remainingMin} Min. · {nowProg.timeLabel}
+                              </span>
+                            </span>
+                            <span className="tvGuideRow__progressTrack" aria-hidden="true">
+                              <span
+                                className="tvGuideRow__progressFill"
+                                style={{ width: `${nowProg.progressPct}%` }}
+                              />
+                            </span>
+                            {nextProg && (
+                              <span className="tvGuideRow__next">
+                                Danach ({nextProg.timeLabel}): {nextProg.title}
+                              </span>
+                            )}
+                          </span>
+                        ) : (
+                          <span className="tvGuideRow__desc">
+                            {ch.description || ch.category}
+                          </span>
+                        )}
+                      </span>
+                    </button>
+
+                    <div className="tvGuideRow__actions">
+                      {onToggleFavoriteChannel && (
+                        <button
+                          type="button"
+                          className={`tvGuideRow__starBtn ${favoriteSet.has(ch.id) ? 'tvGuideRow__starBtn--active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFavoriteChannel(ch.id);
+                          }}
+                          aria-label={favoriteSet.has(ch.id) ? `${ch.name} aus Favoriten entfernen` : `${ch.name} zu Favoriten hinzufügen`}
+                          title={favoriteSet.has(ch.id) ? 'Aus Favoriten entfernen' : 'Als Favorit anpinnen'}
+                        >
+                          {favoriteSet.has(ch.id) ? '★' : '☆'}
+                        </button>
+                      )}
+                      {!isSelected && (
+                        <button
+                          type="button"
+                          className={`tvGuideRow__previewBtn ${isPrev ? 'tvGuideRow__previewBtn--active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewChannel((prev) => (prev?.id === ch.id ? null : ch));
+                          }}
+                          aria-label={`Live-Vorschau für ${ch.name}`}
+                          title="Stumme Live-Vorschau unter dem Player"
+                        >
+                          👁
+                        </button>
+                      )}
+                      {ch.country === 'CUSTOM' && (
+                        <button
+                          type="button"
+                          className="tvGuideRow__delBtn"
+                          onClick={() => handleRemoveCustomChannel(ch.id)}
+                          aria-label={`${ch.name} entfernen`}
+                          title="Sender entfernen"
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+                    })}
+                  </div>
+                </div>
+              ))}
             </div>
           ) : (
             <div className="tvGuideList">

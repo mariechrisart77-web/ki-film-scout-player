@@ -983,7 +983,8 @@ const CURATED_MOVIE_CHANNELS = [
   { id: 'es-fast-runtime-espanol', name: 'Runtime Español', country: 'ES', category: 'Kino & Serien', description: 'Spanischer 720p-Spielfilmsender mit Action, Thrillern und Hollywood-Titeln.', streamUrl: 'https://run-rt-uh-roku.otteravision.com/run/rt_uh/rt_uh.m3u8', source: 'Runtime' },
   { id: 'de-fast-pluto-movies', name: 'Pluto TV Movies', country: 'DE', category: 'Kino & Serien', description: 'Deutscher Pluto-Hauptfilmkanal mit wechselnden Spielfilmen von Action bis Thriller.', streamUrl: 'https://jmp2.uk/plu-5c5c3b948002db3c3e0b262e.m3u8', source: 'Pluto TV DE' },
   { id: 'de-fast-moviedome', name: 'Moviedome', country: 'DE', category: 'Kino & Serien', description: 'Deutscher 24/7-Spielfilmkanal mit Genre- und Action-Filmen.', streamUrl: 'https://jmp2.uk/plu-615c1e5ce3039400070a0547.m3u8', source: 'Pluto TV DE' },
-  { id: 'de-test-adultiptv-pornstar', name: 'AdultIPTV.net Pornstar (18+ Test)', country: 'DE', category: '18+ (Test)', description: 'Inoffizieller 18+-Teststream (720p HTTPS, ohne PIN) – zum Ausprobieren von Bild & Haltbarkeit.', streamUrl: 'https://cdn.adultiptv.net/pornstar.m3u8', source: 'AdultIPTV.net' },
+  { id: 'de-test-hardcore-live', name: 'Hardcore Live (18+ Test)', country: 'DE', category: '18+ (Test)', description: 'Schneller 18+-Teststream (HTTPS, ohne PIN) – deutlich abwechslungsreicher & flotter als der alte Pornstar-Kanal.', streamUrl: 'https://live.adultiptv.net/hardcore.m3u8', source: 'Live 18+ Test' },
+  { id: 'de-test-sunbeach-tv', name: 'SunBeach TV (18+ Late Night HD)', country: 'DE', category: '18+ (Test)', description: '720p-HD Late-Night-Erotik- & Beach-TV (HTTPS, kein AdultIPTV, spanisch/international, ohne PIN).', streamUrl: 'https://59ec5453559f0.streamlock.net/mexicotv/smil:miamitvmexico/playlist.m3u8', source: 'SunBeach TV' },
 ].map((c) => ({ ...c, logo: '', webUrl: '' }));
 
 function withCurated(list, country) {

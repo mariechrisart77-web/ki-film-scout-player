@@ -37,6 +37,8 @@ export interface SmartPlayerProps {
   initialResumeSec?: number;
   onProgress?: (mediaId: string, positionSec: number, durationSec: number) => void;
   onRestart?: (mediaId: string) => void;
+  /** Hide the control bar & Lernfeld when collapsed inside slim sticky mode. */
+  controlsVisible?: boolean;
 }
 
 const SPEED_OPTIONS = [0.5, 0.75, 0.85, 1, 1.25, 1.5, 2];
@@ -64,6 +66,7 @@ export default function SmartPlayer({
   initialResumeSec = 0,
   onProgress,
   onRestart,
+  controlsVisible = true,
 }: SmartPlayerProps) {
   // Video / YouTube refs
   const videoRef = useRef<WebKitVideoElement | null>(null);
@@ -1015,7 +1018,7 @@ export default function SmartPlayer({
       </div>
 
       {/* Unified iOS Media Control Bar directly under the player */}
-      {!isMini && (
+      {!isMini && controlsVisible && (
         <div className="kfControlBar" role="toolbar" aria-label="Player-Steuerung">
           <div className="kfControlBar__row">
             {canControlPlayback && (
@@ -1131,7 +1134,7 @@ export default function SmartPlayer({
       )}
 
       {/* Portrait Learning Panel ("Lernfeld") */}
-      {!isMini && lernfeldOpen && canControlPlayback && (
+      {!isMini && controlsVisible && lernfeldOpen && canControlPlayback && (
         <section className="kfLernfeld" aria-label="Untertitel-Lernfeld">
           <div className="kfLernfeld__header">
             <div className="kfLernfeld__badgeGroup">
