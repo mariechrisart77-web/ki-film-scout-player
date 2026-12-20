@@ -3901,3 +3901,40 @@
   padding-top: 0.5rem;
   border-top: 1px solid var(--border);
 }
+
+
+/* Crisp unobtrusive HLS connecting/buffering badge */
+.kfPlayerStage__loadingBadge {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(11, 15, 26, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f4f7ff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+
+.kfPlayerStage__loadingDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.85);
+  animation: kfLoadingPulse 1s ease-in-out infinite;
+}
+
+@keyframes kfLoadingPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}

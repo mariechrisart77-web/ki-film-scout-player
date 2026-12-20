@@ -15,12 +15,19 @@ interface LiveWallOverlayProps {
 
 interface LiveWallTileProps {
   channel: LiveChannel;
+  staggerDelayMs: number;
   isCurrent: boolean;
   isFavorite: boolean;
   onSelect: () => void;
 }
 
-function LiveWallTile({ channel, isCurrent, isFavorite, onSelect }: LiveWallTileProps) {
+function LiveWallTile({
+  channel,
+  staggerDelayMs,
+  isCurrent,
+  isFavorite,
+  onSelect,
+}: LiveWallTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'playing' | 'error'>('loading');
 
@@ -30,69 +37,97 @@ function LiveWallTile({ channel, isCurrent, isFavorite, onSelect }: LiveWallTile
 
     let cancelled = false;
     let hls: Hls | null = null;
+    let timeoutId: number | null = null;
     setStatus('loading');
 
-    const timeoutId = window.setTimeout(() => {
-      if (!cancelled) {
-        setStatus((prev) => (prev === 'loading' ? 'error' : prev));
+    const clearErrTimeout = () => {
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
       }
-    }, 8500);
+    };
+
+    const onLoadedMetadata = () => {
+      if (!cancelled) video.play().catch(() => {});
+    };
 
     const onPlaying = () => {
       if (cancelled) return;
-      window.clearTimeout(timeoutId);
+      clearErrTimeout();
       setStatus('playing');
     };
 
     const onError = () => {
       if (cancelled) return;
-      window.clearTimeout(timeoutId);
+      clearErrTimeout();
       setStatus('error');
     };
 
     video.muted = true;
     video.defaultMuted = true;
+    video.addEventListener('loadedmetadata', onLoadedMetadata);
     video.addEventListener('playing', onPlaying);
     video.addEventListener('loadeddata', onPlaying);
     video.addEventListener('error', onError);
 
-    const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
-    if (canNativeHls) {
-      video.src = channel.streamUrl;
-      video.play().catch(() => {
-        // Autoplay muted retry handled by browser
-      });
-    } else if (Hls.isSupported()) {
-      hls = new Hls({
-        enableWorker: true,
-        lowLatencyMode: true,
-        startLevel: 0,
-        maxBufferLength: 6,
-        maxMaxBufferLength: 10,
-        manifestLoadingTimeOut: 7000,
-        levelLoadingTimeOut: 7000,
-      });
-      hls.autoLevelCapping = 0;
-      hls.loadSource(channel.streamUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+    const startStream = () => {
+      if (cancelled) return;
+
+      timeoutId = window.setTimeout(() => {
         if (!cancelled) {
-          video.play().catch(() => {});
+          setStatus((prev) => (prev === 'loading' ? 'error' : prev));
         }
-      });
-      hls.on(Hls.Events.ERROR, (_ev, data) => {
-        if (data.fatal && !cancelled) {
-          window.clearTimeout(timeoutId);
-          setStatus('error');
-        }
-      });
-    } else {
-      setStatus('error');
+      }, 9000);
+
+      const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
+      if (canNativeHls) {
+        video.src = channel.streamUrl;
+        video.load();
+        video.play().catch(() => {
+          // Autoplay muted retry handled by browser
+        });
+      } else if (Hls.isSupported()) {
+        hls = new Hls({
+          enableWorker: true,
+          lowLatencyMode: true,
+          startLevel: 0,
+          maxBufferLength: 6,
+          maxMaxBufferLength: 10,
+          manifestLoadingTimeOut: 6000,
+          levelLoadingTimeOut: 6000,
+          fragLoadingTimeOut: 8000,
+        });
+        hls.autoLevelCapping = 0;
+        hls.loadSource(channel.streamUrl);
+        hls.attachMedia(video);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          if (!cancelled) {
+            video.play().catch(() => {});
+          }
+        });
+        hls.on(Hls.Events.ERROR, (_ev, data) => {
+          if (data.fatal && !cancelled) {
+            clearErrTimeout();
+            setStatus('error');
+          }
+        });
+      } else {
+        clearErrTimeout();
+        setStatus('error');
+      }
+    };
+
+    const staggerTimer =
+      staggerDelayMs > 0 ? window.setTimeout(startStream, staggerDelayMs) : null;
+    if (staggerTimer === null) {
+      startStream();
     }
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timeoutId);
+      if (staggerTimer !== null) window.clearTimeout(staggerTimer);
+      clearErrTimeout();
+      video.removeEventListener('loadedmetadata', onLoadedMetadata);
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('loadeddata', onPlaying);
       video.removeEventListener('error', onError);
@@ -112,7 +147,7 @@ function LiveWallTile({ channel, isCurrent, isFavorite, onSelect }: LiveWallTile
         // ignore
       }
     };
-  }, [channel.streamUrl]);
+  }, [channel.streamUrl, staggerDelayMs]);
 
   const flag = channel.country === 'ES' ? '🇪🇸' : channel.country === 'DE' ? '🇩🇪' : '📁';
 
@@ -129,12 +164,13 @@ function LiveWallTile({ channel, isCurrent, isFavorite, onSelect }: LiveWallTile
         autoPlay
         muted
         playsInline
+        preload="auto"
         webkit-playsinline="true"
       />
 
       {status === 'loading' && (
         <div className="kfWallTile__state">
-          <span>⏳ Lädt…</span>
+          <span>Verbinde…</span>
         </div>
       )}
 
@@ -260,10 +296,11 @@ export default function LiveWallOverlay({
         </header>
 
         <div className="kfWallGrid">
-          {visibleTiles.map((ch) => (
+          {visibleTiles.map((ch, idx) => (
             <LiveWallTile
               key={ch.id}
               channel={ch}
+              staggerDelayMs={idx * 100}
               isCurrent={ch.id === currentChannelId}
               isFavorite={favIdSet.has(ch.id)}
               onSelect={() => {

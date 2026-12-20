@@ -40,6 +40,8 @@ export interface SmartPlayerProps {
   onRestart?: (mediaId: string) => void;
   /** Hide the control bar & Lernfeld when collapsed inside slim sticky mode. */
   controlsVisible?: boolean;
+  /** Pause HLS playback temporarily (e.g. while 8er-Live-Wall is open) and resume when false. */
+  paused?: boolean;
 }
 
 const SPEED_OPTIONS = [0.5, 0.75, 0.85, 1, 1.25, 1.5, 2];
@@ -68,6 +70,7 @@ export default function SmartPlayer({
   onProgress,
   onRestart,
   controlsVisible = true,
+  paused = false,
 }: SmartPlayerProps) {
   // Video / YouTube refs
   const videoRef = useRef<WebKitVideoElement | null>(null);
@@ -100,7 +103,12 @@ export default function SmartPlayer({
 
   // HLS status
   const [hlsStatus, setHlsStatus] = useState<'loading' | 'playing' | 'error'>('loading');
+  const [hlsBuffering, setHlsBuffering] = useState<boolean>(false);
   const [hlsErrorMsg, setHlsErrorMsg] = useState<string | null>(null);
+  const pausedRef = useRef(paused);
+  useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
 
   // Speed & Live timeshift
   const [playbackRate, setPlaybackRate] = useState<number>(1);
@@ -583,8 +591,24 @@ export default function SmartPlayer({
   }, [kind, ytCues, lernfeldOpen, subLang]);
 
   // =========================================================================
-  // 2. HLS <video> LIFECYCLE
+  // 2. HLS <video> LIFECYCLE (reuses mounted <video> across channel switches)
   // =========================================================================
+  useEffect(() => {
+    if (kind !== 'hls') return;
+    const video = videoRef.current;
+    return () => {
+      if (video) {
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [kind]);
+
   useEffect(() => {
     if (kind !== 'hls' || !channel) return;
     const video = videoRef.current;
@@ -596,13 +620,12 @@ export default function SmartPlayer({
     let startupTimer: number | null = null;
 
     setHlsStatus('loading');
+    setHlsBuffering(true);
     setHlsErrorMsg(null);
     setPlaybackRate(1);
     setBehindLiveSec(0);
     setHlsCueText('');
     setHlsHasTextTrack(false);
-
-
 
     const clearTimer = () => {
       if (startupTimer !== null) {
@@ -611,10 +634,16 @@ export default function SmartPlayer({
       }
     };
 
+    const tryPlay = () => {
+      if (cancelled || pausedRef.current) return;
+      video.play().catch(() => {});
+    };
+
     const markPlaying = () => {
       if (cancelled) return;
       settled = true;
       clearTimer();
+      setHlsBuffering(false);
       setHlsStatus('playing');
       onPlayingRef.current?.();
     };
@@ -623,26 +652,42 @@ export default function SmartPlayer({
       if (cancelled || settled) return;
       settled = true;
       clearTimer();
+      setHlsBuffering(false);
       setHlsStatus('error');
       setHlsErrorMsg(msg);
       onFatalErrorRef.current?.(msg);
     };
 
+    const onLoadedMetadata = () => {
+      tryPlay();
+    };
     const onVideoPlaying = () => markPlaying();
-    const onCanPlay = () => markPlaying();
+    const onCanPlay = () => {
+      tryPlay();
+      markPlaying();
+    };
+    const onWaiting = () => {
+      if (!cancelled && !pausedRef.current) setHlsBuffering(true);
+    };
+    const onLoadStart = () => {
+      if (!cancelled) setHlsBuffering(true);
+    };
     const onVideoError = () => {
       markError(
         'Dieser Stream konnte im Browser nicht direkt gestartet werden (häufig wegen CORS-Schutz oder Geo-Sperre des Senders).'
       );
     };
 
+    video.addEventListener('loadedmetadata', onLoadedMetadata);
     video.addEventListener('playing', onVideoPlaying);
     video.addEventListener('canplay', onCanPlay);
+    video.addEventListener('waiting', onWaiting);
+    video.addEventListener('loadstart', onLoadStart);
     video.addEventListener('error', onVideoError);
 
     if (startupTimeoutMs > 0) {
       startupTimer = window.setTimeout(() => {
-        if (!cancelled && !settled) {
+        if (!cancelled && !settled && !pausedRef.current) {
           hls?.destroy();
           hls = null;
           hlsRef.current = null;
@@ -660,24 +705,26 @@ export default function SmartPlayer({
 
     if (supportsNativeHls) {
       video.src = channel.streamUrl;
-      video.play().catch(() => {
-        markPlaying();
-      });
+      video.load();
+      if (!pausedRef.current) {
+        video.play().catch(() => {});
+      }
     } else if (Hls.isSupported()) {
       hls = new Hls({
         enableWorker: true,
-        lowLatencyMode: false,
-        backBufferLength: 180,
-        maxBufferLength: 60,
+        lowLatencyMode: true,
+        startLevel: 0,
+        backBufferLength: 60,
+        maxBufferLength: 10,
+        maxMaxBufferLength: 20,
+        manifestLoadingTimeOut: 6000,
+        fragLoadingTimeOut: 8000,
       });
       hlsRef.current = hls;
       hls.loadSource(channel.streamUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (cancelled) return;
-        video.play().catch(() => {
-          markPlaying();
-        });
+        tryPlay();
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (data.fatal && !cancelled) {
@@ -698,17 +745,34 @@ export default function SmartPlayer({
     return () => {
       cancelled = true;
       clearTimer();
+      video.removeEventListener('loadedmetadata', onLoadedMetadata);
       video.removeEventListener('playing', onVideoPlaying);
       video.removeEventListener('canplay', onCanPlay);
+      video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('loadstart', onLoadStart);
       video.removeEventListener('error', onVideoError);
       if (hls) {
         hls.destroy();
       }
       hlsRef.current = null;
-      video.removeAttribute('src');
-      video.load();
     };
   }, [kind, channel?.streamUrl, startupTimeoutMs, isMini]);
+
+  // Pause/resume main HLS video when overlay (e.g. 8er-Live-Wall) is open
+  useEffect(() => {
+    if (kind !== 'hls') return;
+    const video = videoRef.current;
+    if (!video) return;
+    if (paused) {
+      try {
+        video.pause();
+      } catch {
+        // ignore
+      }
+    } else if (hlsStatus !== 'error' && channel?.streamUrl) {
+      video.play().catch(() => {});
+    }
+  }, [kind, paused, hlsStatus, channel?.streamUrl]);
 
   // HLS Live edge monitor (timeshift indicator)
   useEffect(() => {
@@ -1023,12 +1087,14 @@ export default function SmartPlayer({
                 controls
                 playsInline
                 autoPlay
+                preload="auto"
                 webkit-playsinline="true"
                 x-webkit-airplay="allow"
               />
-              {hlsStatus === 'loading' && (
-                <div className="livePlayerCard__overlay">
-                  <span>⏳ Stream wird verbunden…</span>
+              {(hlsStatus === 'loading' || hlsBuffering) && hlsStatus !== 'error' && !paused && (
+                <div className="kfPlayerStage__loadingBadge" aria-live="polite">
+                  <span className="kfPlayerStage__loadingDot" />
+                  <span>Verbinde…</span>
                 </div>
               )}
               {hlsStatus === 'error' && channel && (

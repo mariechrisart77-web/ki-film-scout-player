@@ -91,6 +91,28 @@ type NowPlaying =
   | { kind: 'episode'; episode: DmaxYoutubeEpisode };
 
 const LAST_CHANNEL_KEY = 'kfs_last_live_channel_id_v1';
+const CACHED_CHANNELS_KEY = 'kfs_cached_live_channels_v1';
+
+function loadCachedChannels(): LiveChannel[] {
+  try {
+    const raw = localStorage.getItem(CACHED_CHANNELS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveCachedChannels(list: LiveChannel[]): void {
+  try {
+    if (list.length > 0) {
+      localStorage.setItem(CACHED_CHANNELS_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 interface LiveTvViewProps {
   onStartZapping?: (mix?: 'all' | 'live-tv') => void;
@@ -207,9 +229,9 @@ export default function LiveTvView({
   const [scanBusy, setScanBusy] = useState(false);
   const [reachableOnly, setReachableOnly] = useState(false);
 
-  // Live-TV channels state
-  const [channels, setChannels] = useState<LiveChannel[]>([]);
-  const [channelsLoading, setChannelsLoading] = useState(true);
+  // Live-TV channels state (hydrate immediately from localStorage cache for zero-delay startup)
+  const [channels, setChannels] = useState<LiveChannel[]>(() => loadCachedChannels());
+  const [channelsLoading, setChannelsLoading] = useState(() => loadCachedChannels().length === 0);
   const [channelsError, setChannelsError] = useState<string | null>(null);
   const [countryFilter, setCountryFilter] = useState<CountryFilter>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -322,10 +344,11 @@ export default function LiveTvView({
     [browserNotify, fireBrowserNotifications]
   );
 
-  // Load alerts & sync with server
+  // Load alerts & sync with server (deferred briefly so initial HLS stream gets 5G priority)
   useEffect(() => {
     let cancelled = false;
-    (async () => {
+    const deferTimer = window.setTimeout(() => {
+      (async () => {
       setAlertsLoading(true);
       const serverData = await fetchServerAlerts();
       if (cancelled) return;
@@ -352,37 +375,49 @@ export default function LiveTvView({
         saveLocalAlerts(serverData.alerts, false);
       }
       setAlertsLoading(false);
-    })();
+      })();
+    }, 600);
     return () => {
       cancelled = true;
+      window.clearTimeout(deferTimer);
     };
   }, []);
 
-  // Load EPG on mount & every 5 minutes
+  // Load EPG on mount (deferred briefly so initial HLS stream starts first) & every 5 minutes
   useEffect(() => {
-    fetchEpg(browserNotify);
+    const startTimer = window.setTimeout(() => {
+      fetchEpg(browserNotify);
+    }, 700);
     const interval = window.setInterval(() => {
       fetchEpg(browserNotify);
     }, 5 * 60 * 1000);
-    return () => window.clearInterval(interval);
+    return () => {
+      window.clearTimeout(startTimer);
+      window.clearInterval(interval);
+    };
   }, [fetchEpg, browserNotify]);
 
-  // Load Live-TV channels + background cached scan
+  // Load Live-TV channels in background (cached list already hydrated for instant playback)
   useEffect(() => {
     let cancelled = false;
+    const hadCache = loadCachedChannels().length > 0;
     (async () => {
-      setChannelsLoading(true);
+      if (!hadCache) setChannelsLoading(true);
       setChannelsError(null);
       try {
         const res = await fetch('/api/live-tv/channels');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as LiveChannelsResponse;
         if (!cancelled) {
-          setChannels(Array.isArray(data.channels) ? data.channels : []);
+          const fresh = Array.isArray(data.channels) ? data.channels : [];
+          if (fresh.length > 0) {
+            setChannels(fresh);
+            saveCachedChannels(fresh);
+          }
           if (!data.ok && data.error) setChannelsError(data.error);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && !hadCache) {
           setChannelsError(
             err instanceof Error ? err.message : 'Senderliste konnte nicht geladen werden.'
           );
@@ -411,10 +446,11 @@ export default function LiveTvView({
         // non-blocking
       }
     };
-    loadLiveEpg();
+    const startTimer = window.setTimeout(loadLiveEpg, 800);
     const timer = window.setInterval(loadLiveEpg, 3 * 60 * 1000);
     return () => {
       cancelled = true;
+      window.clearTimeout(startTimer);
       window.clearInterval(timer);
     };
   }, []);
@@ -1081,11 +1117,12 @@ export default function LiveTvView({
         <div className="remoteStage remoteStage--smart">
           {nowPlaying?.kind === 'channel' ? (
             <SmartPlayer
-              key={nowPlaying.channel.id}
+              key="live-hls-player"
               kind="hls"
               channel={nowPlaying.channel}
               title={nowPlaying.channel.name}
-              startupTimeoutMs={7000}
+              startupTimeoutMs={9000}
+              paused={wallOpen}
               controlsVisible={controlsOpen}
               onPlaying={() => {
                 autoSkipStreakRef.current = 0;
