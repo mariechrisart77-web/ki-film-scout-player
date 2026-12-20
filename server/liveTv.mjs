@@ -397,6 +397,22 @@ const ES_EXCLUDE_PATTERNS = [
   /canal\s*sur\s*2/i,
   /canal\s*sur\s*m[aá]s\s*noticias/i,
   /^tvg\s*eventos/i,
+  // Non-Castilian regional language channels (Catalan, Valencian, Balearic, Galician, Basque)
+  /^tv3\b/i,
+  /^3\/?24\b/i,
+  /3cat/i,
+  /kirolak/i,
+  /^esport\s*3\b/i,
+  /^(sx3|super\s*3)\b/i,
+  /^(c33|el\s*33|canal\s*33)\b/i,
+  /betev[eé]|\bbtv\b/i,
+  /^ib3\b/i,
+  /^[aà]\s*punt\b/i,
+  /^tvg\b|^tvg\s*2\b|^g2\b/i,
+  /^etb\s*[13]\b/i,
+  /^8tv\b/i,
+  /televisi[oó]\s+de\s+catalunya/i,
+  /catalunya\s*r[aà]dio|rac\s*1/i,
 ];
 
 const DE_PRIORITY_NAMES = [
@@ -682,6 +698,168 @@ function buildPlutoEsCrimeChannels() {
   }));
 }
 
+
+const DMAX_STYLE_FAST_CHANNELS = [
+  {
+    id: 'es-fast-alerta-cobra',
+    name: 'Alerta Cobra',
+    category: 'Crime & Polizei',
+    description: 'Autobahnpolizei-Action & Verfolgungsjagden auf Spanisch (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES45000012U',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-crimenes-reales',
+    name: 'Crímenes Reales',
+    category: 'Crime & Polizei',
+    description: 'Echte Kriminalfälle & Ermittlungs-Dokus (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES3300001MC',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-todo-crimen',
+    name: 'Todo Crimen',
+    category: 'Crime & Polizei',
+    description: '24/7 True Crime, Polizei & Krimi-Dokus (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES1600004JV',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-forensic-files-es',
+    name: 'Forensic Files ES',
+    category: 'Crime & Polizei',
+    description: 'Forensik-Klassiker: Spurensicherung löst echte Fälle (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES2600001MC',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-crimen-rakuten',
+    name: 'Crimen - Rakuten TV',
+    category: 'Crime & Polizei',
+    description: 'Krimi-Serien, True Crime & spannende Ermittlungen (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES2600005G9',
+    source: 'Rakuten TV ES',
+  },
+  {
+    id: 'es-fast-mayday',
+    name: 'Mayday: Catástrofe Aérea',
+    category: 'Doku & Wissen',
+    description: 'Flugzeug-Unglücke & Ermittlungen im DMAX-Stil (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES2800002MM',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-ice-pilots',
+    name: 'Ice Pilots',
+    category: 'Doku & Wissen',
+    description: 'Extrem-Piloten & Abenteuer im ewigen Eis (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES24000028L',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-top-gear-es',
+    name: 'Top Gear ES',
+    category: 'Action & Motor',
+    description: 'Kult-Autoshow, Tests & spektakuläre Challenges (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES2700002YP',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-curiosity-now',
+    name: 'CURIOSITY Now ES',
+    category: 'Doku & Wissen',
+    description: 'Wissenschaft, Technik, Natur & spannende Dokus (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES1400002CJ',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-bbc-historia',
+    name: 'BBC Historia ES',
+    category: 'Doku & Wissen',
+    description: 'Hochwertige BBC-Geschichts- & Wissensdokus (ES)',
+    streamUrl: 'https://jmp2.uk/stvp-ES1800005H2',
+    source: 'Samsung TV Plus ES',
+  },
+  {
+    id: 'es-fast-pluto-motor',
+    name: 'Pluto TV Motor ES',
+    category: 'Action & Motor',
+    description: 'Autos, Werkstätten, Tuning & Motorsport wie bei DMAX (ES)',
+    streamUrl: 'https://jmp2.uk/plu-6080345ebb49b90007ce0baf.m3u8',
+    source: 'Pluto TV ES',
+  },
+  {
+    id: 'es-fast-c4-en-alerta',
+    name: 'C4 en Alerta (LATAM)',
+    category: 'Crime & Polizei',
+    description: 'Aktuelle Polizei-Einsätze & Sicherheits-Reportagen (LATAM)',
+    streamUrl: 'https://jmp2.uk/plu-673f7446030a2c0008231bc3.m3u8',
+    source: 'Pluto TV LATAM',
+  },
+  {
+    id: 'es-fast-pluto-investiga',
+    name: 'Pluto TV Investiga (LATAM)',
+    category: 'Crime & Polizei',
+    description: 'True Crime, Verbrechen & Ermittlungs-Dokus (LATAM)',
+    streamUrl: 'https://jmp2.uk/plu-5dcde27ffae9520009c0c75a.m3u8',
+    source: 'Pluto TV LATAM',
+  },
+  {
+    id: 'es-fast-dr-g',
+    name: 'Dr. G (LATAM)',
+    category: 'Crime & Polizei',
+    description: 'Rechtsmedizin-Doku: Dr. G klärt mysteriöse Todesfälle (LATAM)',
+    streamUrl: 'https://jmp2.uk/plu-697c9bc2a7ce9d5a3d83504a.m3u8',
+    source: 'Pluto TV LATAM',
+  },
+  {
+    id: 'es-fast-misterios-sin-resolver',
+    name: 'Misterios sin Resolver (LATAM)',
+    category: 'Crime & Polizei',
+    description: 'Kult-Mystery- & Krimi-Reihe rund um ungelöste Fälle (LATAM)',
+    streamUrl: 'https://jmp2.uk/plu-5f610042272f68000867685b.m3u8',
+    source: 'Pluto TV LATAM',
+  },
+  {
+    id: 'es-fast-pluto-aventura',
+    name: 'Pluto TV Aventura (LATAM)',
+    category: 'Doku & Wissen',
+    description: 'Survival, Expeditionen & Abenteuer im DMAX-Stil (LATAM)',
+    streamUrl: 'https://jmp2.uk/plu-5ddc266f80e3550009136843.m3u8',
+    source: 'Pluto TV LATAM',
+  },
+  {
+    id: 'es-fast-pluto-series-crimen',
+    name: 'Pluto TV Series de Crimen (LATAM)',
+    category: 'Crime & Polizei',
+    description: 'Spannende Krimi- & Polizei-Serien rund um die Uhr (LATAM)',
+    streamUrl: 'https://jmp2.uk/plu-655f62ff954b020008c91ec6.m3u8',
+    source: 'Pluto TV LATAM',
+  },
+  {
+    id: 'es-fast-cops-latam',
+    name: 'COPS LATAM',
+    category: 'Crime & Polizei',
+    description: 'Echte Polizeistreifen & Einsätze live begleitet (LATAM)',
+    streamUrl: 'https://jmp2.uk/plu-6419ab7c9189ce000865a469.m3u8',
+    source: 'Pluto TV LATAM',
+  },
+];
+
+function buildDmaxStyleFastChannels() {
+  return DMAX_STYLE_FAST_CHANNELS.map((c) => ({
+    id: c.id,
+    name: c.name,
+    country: 'ES',
+    category: c.category,
+    description: c.description,
+    logo: '',
+    streamUrl: c.streamUrl,
+    webUrl: '',
+    source: c.source,
+  }));
+}
+
 async function fetchSpanishChannels() {
   const resp = await fetch('https://www.tdtchannels.com/lists/tv.json', {
     headers: { 'User-Agent': 'KI-Film-Scout-Player/1.0' },
@@ -741,7 +919,16 @@ async function fetchSpanishChannels() {
 
   candidates.sort((a, b) => b.score - a.score || a.channel.name.localeCompare(b.channel.name, 'es'));
   const tdtTop = candidates.slice(0, 28).map((c) => c.channel);
-  return [...buildPlutoEsCrimeChannels(), ...tdtTop];
+  const merged = [...buildPlutoEsCrimeChannels(), ...buildDmaxStyleFastChannels(), ...tdtTop];
+  const seenIds = new Set();
+  const seenNorm = new Set();
+  return merged.filter((ch) => {
+    const n = normalizeAlertText(ch.name);
+    if (seenIds.has(ch.id) || (n && seenNorm.has(n))) return false;
+    seenIds.add(ch.id);
+    if (n) seenNorm.add(n);
+    return true;
+  });
 }
 
 async function fetchGermanChannels() {
@@ -1135,4 +1322,287 @@ export async function fetchExternalM3u(rawUrl) {
       error: `Fehler beim Laden der Playlist: ${err?.message || 'Timeout'}`,
     };
   }
+}
+
+
+// --- Clean show base title for 🔔 Erinnern alerts ---
+function extractCleanShowTitle(rawTitle) {
+  if (!rawTitle || typeof rawTitle !== 'string') return '';
+  let t = rawTitle.trim();
+  // Strip common episode/season suffixes: ": T3 Ep. 4", " - Temporada 2", "(T1)", "Ep. 12", "Capítulo 5"
+  t = t
+    .replace(/\s*[:\-–—]\s*(?:T\d+|Temp(?:orada)?\.?\s*\d+|Ep(?:isodio)?\.?\s*\d+|Cap(?:[ií]tulo)?\.?\s*\d+|S\d+E\d+).*$/i, '')
+    .replace(/\s*\((?:T\d+|Temp\.?\s*\d+|Ep\.?\s*\d+|S\d+E\d+|\d{4})\)\s*$/i, '')
+    .replace(/\s+(?:T\d+\s*E\d+|S\d+E\d+|Ep\.?\s*\d+|Cap\.?\s*\d+)\s*$/i, '')
+    .trim();
+  // If colon separates series name from episode subtitle and series name is >= 5 chars, keep series name
+  const colonIdx = t.indexOf(':');
+  if (colonIdx >= 5 && colonIdx < t.length - 2) {
+    const left = t.slice(0, colonIdx).trim();
+    if (left.length >= 5) t = left;
+  }
+  return t.slice(0, 72) || rawTitle.trim().slice(0, 72);
+}
+
+// --- Tonight / Next 6h EPG across DMAX, Pluto ES Crime & Spanish TDT channels ---
+export async function getLiveTvTonight({ hours = 6 } = {}) {
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+  const clampedHours = Math.min(12, Math.max(2, Number(hours) || 6));
+  const horizonMs = nowMs + clampedHours * 3600_000;
+  const horizonSec = Math.floor(horizonMs / 1000);
+
+  const [channelsRes, tdtRes, plutoRes] = await Promise.allSettled([
+    getLiveTvChannels(),
+    loadRawTdtEpgData(),
+    loadPlutoEsTimelines(),
+  ]);
+
+  const channels =
+    channelsRes.status === 'fulfilled' && Array.isArray(channelsRes.value?.channels)
+      ? channelsRes.value.channels
+      : [];
+  const tdtData = tdtRes.status === 'fulfilled' ? tdtRes.value : null;
+  const plutoData = plutoRes.status === 'fulfilled' ? plutoRes.value : null;
+
+  const items = [];
+  const seenKeys = new Set();
+
+  const pushProgram = ({
+    channelId,
+    channelName,
+    channelLogo,
+    category,
+    country,
+    playable,
+    externalUrl,
+    title,
+    startMs,
+    stopMs,
+    priority,
+  }) => {
+    if (!title || !Number.isFinite(startMs) || !Number.isFinite(stopMs)) return;
+    if (stopMs <= nowMs || startMs > horizonMs) return;
+    const dedupKey = `${channelId}-${Math.round(startMs / 60000)}`;
+    if (seenKeys.has(dedupKey)) return;
+    seenKeys.add(dedupKey);
+
+    const isLive = startMs <= nowMs && stopMs > nowMs;
+    const durationMin = Math.max(1, Math.round((stopMs - startMs) / 60_000));
+    const remainingMin = isLive ? Math.max(1, Math.ceil((stopMs - nowMs) / 60_000)) : durationMin;
+    const progressPct = isLive
+      ? Math.min(100, Math.max(0, Math.round(((nowMs - startMs) / Math.max(60_000, stopMs - startMs)) * 100)))
+      : 0;
+
+    items.push({
+      id: `tonight-${channelId}-${Math.round(startMs / 1000)}`,
+      channelId,
+      channelName,
+      channelLogo: channelLogo || '',
+      category,
+      country: country || 'ES',
+      playable: Boolean(playable),
+      externalUrl: externalUrl || '',
+      title,
+      cleanTitle: extractCleanShowTitle(title),
+      start: new Date(startMs).toISOString(),
+      stop: new Date(stopMs).toISOString(),
+      startMs,
+      stopMs,
+      timeLabel: `${formatMadridTime(startMs)}–${formatMadridTime(stopMs)}`,
+      startLocal: formatMadridTime(startMs),
+      isLive,
+      durationMin,
+      remainingMin,
+      progressPct,
+      _priority: priority ?? 50,
+    });
+  };
+
+  // 1. DMAX España from TDTChannels EPG
+  if (Array.isArray(tdtData?.dmaxEvents)) {
+    for (const ev of tdtData.dmaxEvents) {
+      if (ev.hf <= nowSec || ev.hi > horizonSec) continue;
+      pushProgram({
+        channelId: 'dmax-es',
+        channelName: 'DMAX España',
+        channelLogo: '',
+        category: 'DMAX',
+        country: 'ES',
+        playable: false,
+        externalUrl: 'https://tivify.tv/inicio',
+        title: ev.title,
+        startMs: ev.hi * 1000,
+        stopMs: ev.hf * 1000,
+        priority: 1,
+      });
+    }
+  }
+
+  // 2. All 8 Spanish Pluto TV Crime channels + Spanish TDTChannels EPG channels
+  for (const ch of channels) {
+    if (ch.plutoId && plutoData?.byPlutoId) {
+      const events = plutoData.byPlutoId.get(ch.plutoId);
+      if (events && events.length) {
+        for (const ev of events) {
+          if (ev.stopMs <= nowMs || ev.startMs > horizonMs) continue;
+          pushProgram({
+            channelId: ch.id,
+            channelName: ch.name,
+            channelLogo: ch.logo || '',
+            category: 'Crime & Polizei',
+            country: 'ES',
+            playable: true,
+            title: ev.title,
+            startMs: ev.startMs,
+            stopMs: ev.stopMs,
+            priority: 10,
+          });
+        }
+      }
+      continue;
+    }
+
+    if (ch.country === 'ES' && tdtData?.byId) {
+      let events = null;
+      if (ch.epgId) {
+        events = tdtData.byId.get(String(ch.epgId).toLowerCase()) || null;
+      }
+      if (!events) {
+        const norm = normalizeAlertText(ch.name);
+        events = tdtData.byNormName?.get(norm) || null;
+      }
+      if (events && events.length) {
+        for (const ev of events) {
+          if (ev.hf <= nowSec || ev.hi > horizonSec) continue;
+          pushProgram({
+            channelId: ch.id,
+            channelName: ch.name,
+            channelLogo: ch.logo || '',
+            category: ch.category || 'Vollprogramm',
+            country: 'ES',
+            playable: true,
+            title: ev.title,
+            startMs: ev.hi * 1000,
+            stopMs: ev.hf * 1000,
+            priority: ch.category === 'Kino & Serien' ? 20 : ch.category === 'Vollprogramm' ? 25 : 35,
+          });
+        }
+      }
+    }
+  }
+
+  // Sort: live items first (by priority then startMs), then upcoming chronologically (startMs asc, then priority)
+  items.sort((a, b) => {
+    if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
+    if (a.isLive && b.isLive) {
+      if (a._priority !== b._priority) return a._priority - b._priority;
+      return a.startMs - b.startMs;
+    }
+    if (a.startMs !== b.startMs) return a.startMs - b.startMs;
+    return a._priority - b._priority;
+  });
+
+  const cleaned = items.slice(0, 180).map(({ _priority, startMs, stopMs, ...rest }) => rest);
+
+  return {
+    ok: true,
+    updatedAt: new Date(nowMs).toISOString(),
+    hours: clampedHours,
+    count: cleaned.length,
+    items: cleaned,
+  };
+}
+
+// --- Live-verified Spanish learning radio stations (HTTPS from TDTChannels radio.json) ---
+const SPANISH_LEARNING_RADIO_STATIONS = [
+  {
+    id: 'radio-rne-nacional',
+    name: 'RNE Radio Nacional',
+    category: 'Nachrichten & Talk',
+    description: 'Klar gesprochenes Hochspanisch, Nachrichten, Interviews & Reportagen.',
+    learningTip: 'Ideal für deutliches Standard-Spanisch',
+    streamUrl: 'https://rtvelivestream.rtve.es/rtvesec/rne/rne_r1_main.m3u8',
+    format: 'm3u8',
+    logo: 'https://graph.facebook.com/radionacionalrne/picture?width=200&height=200',
+  },
+  {
+    id: 'radio-rne-5',
+    name: 'RNE Radio 5 Todo Noticias',
+    category: '24h Nachrichten',
+    description: 'Nachrichten rund um die Uhr – kurz, prägnant und sehr deutlich artikuliert.',
+    learningTip: 'Perfekt bei 0.85× zum Hörverstehen',
+    streamUrl: 'https://rtvelivestream.rtve.es/rtvesec/rne/rne_r5_madrid_main.m3u8',
+    format: 'm3u8',
+    logo: 'https://pbs.twimg.com/profile_images/2116820353640964096/JDGVKMUL_200x200.jpg',
+  },
+  {
+    id: 'radio-cadena-ser',
+    name: 'Cadena SER',
+    category: 'Talk & Aktuelles',
+    description: 'Spaniens größtes Talk- & Nachrichtenradio mit lebhaften Gesprächen.',
+    learningTip: 'Natürliches Alltagsspanisch & Diskussionen',
+    streamUrl: 'https://playerservices.streamtheworld.com/api/livestream-redirect/CADENASERAAC.aac',
+    format: 'aac',
+    logo: 'https://graph.facebook.com/cadenaser/picture?width=200&height=200',
+  },
+  {
+    id: 'radio-onda-cero',
+    name: 'Onda Cero',
+    category: 'Talk & Magazin',
+    description: 'Aktuelle Themen, Interviews, Kultur & Unterhaltung aus ganz Spanien.',
+    learningTip: 'Abwechslungsreicher Wortschatz',
+    streamUrl: 'https://radio-atres-live.ondacero.es/api/livestream-redirect/OCAAC.aac',
+    format: 'aac',
+    logo: 'https://graph.facebook.com/ondacero/picture?width=200&height=200',
+  },
+  {
+    id: 'radio-cope',
+    name: 'COPE',
+    category: 'Nachrichten & Debatte',
+    description: 'Nachrichten, Meinungen, Talkshows & spanische Sportberichterstattung.',
+    learningTip: 'Schnelles, authentisches Gesprächstempo',
+    streamUrl: 'https://flucast09-h-cloud.flumotion.com/cope/net1.aac',
+    format: 'aac',
+    logo: 'https://graph.facebook.com/COPE/picture?width=200&height=200',
+  },
+  {
+    id: 'radio-esradio',
+    name: 'esRadio',
+    category: 'Politik & Kultur',
+    description: 'Debatten, Zeitgeschehen, Geschichte & ausführliche Studiogespräche.',
+    learningTip: 'Gut verständliche Diskussionen',
+    streamUrl: 'https://libertaddigital-radio-live1.flumotion.com/libertaddigital/ld-live1-high.aac',
+    format: 'aac',
+    logo: 'https://graph.facebook.com/esradio/picture?width=200&height=200',
+  },
+  {
+    id: 'radio-rne-3',
+    name: 'RNE Radio 3',
+    category: 'Kultur, Film & Musik',
+    description: 'Kino, Serien, Popkultur & Indie-Musik – modernes, lockeres Spanisch.',
+    learningTip: 'Lockeres Spanisch rund um Film & Kultur',
+    streamUrl: 'https://rtvelivestream.rtve.es/rtvesec/rne/rne_r3_main.m3u8',
+    format: 'm3u8',
+    logo: 'https://graph.facebook.com/radio3/picture?width=200&height=200',
+  },
+  {
+    id: 'radio-rne-clasica',
+    name: 'RNE Radio Clásica',
+    category: 'Klassik & Moderation',
+    description: 'Ruhige, gepflegte Moderationen zwischen klassischer Musik.',
+    learningTip: 'Entspanntes Zuhören ohne Hektik',
+    streamUrl: 'https://rtvelivestream.rtve.es/rtvesec/rne/rne_r2_main.m3u8',
+    format: 'm3u8',
+    logo: 'https://graph.facebook.com/radioclasicartve/picture?width=200&height=200',
+  },
+];
+
+export function getSpanishRadioStations() {
+  return {
+    ok: true,
+    updatedAt: new Date().toISOString(),
+    count: SPANISH_LEARNING_RADIO_STATIONS.length,
+    stations: SPANISH_LEARNING_RADIO_STATIONS,
+  };
 }

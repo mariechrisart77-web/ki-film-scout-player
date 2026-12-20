@@ -34,6 +34,9 @@ interface FilmDetailProps {
   onMiniChange?: (active: boolean) => void;
   onExpandFromMini?: () => void;
   forceInlineSignal?: number;
+  resumeSec?: number;
+  onSaveProgress?: (mediaId: string, positionSec: number, durationSec: number) => void;
+  onClearProgress?: (mediaId: string) => void;
 }
 
 export default function FilmDetail({
@@ -60,6 +63,9 @@ export default function FilmDetail({
   onMiniChange,
   onExpandFromMini,
   forceInlineSignal = 0,
+  resumeSec = 0,
+  onSaveProgress,
+  onClearProgress,
 }: FilmDetailProps) {
   const existing = feedbackMap[film.id];
   const [selectedRating, setSelectedRating] = useState<FeedbackRating | null>(
@@ -292,6 +298,10 @@ export default function FilmDetail({
                 onMiniChange={onMiniChange}
                 onExpandFromMini={onExpandFromMini}
                 forceInlineSignal={forceInlineSignal}
+                mediaId={film.id}
+                initialResumeSec={resumeSec}
+                onProgress={onSaveProgress}
+                onRestart={onClearProgress}
               />
             ) : embedUrl ? (
               <SmartPlayer

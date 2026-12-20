@@ -33,6 +33,10 @@ export interface SmartPlayerProps {
   onCloseMini?: () => void;
   /** Increment to force exit mini mode (e.g. when another player starts). */
   forceInlineSignal?: number;
+  mediaId?: string;
+  initialResumeSec?: number;
+  onProgress?: (mediaId: string, positionSec: number, durationSec: number) => void;
+  onRestart?: (mediaId: string) => void;
 }
 
 const SPEED_OPTIONS = [0.5, 0.75, 0.85, 1, 1.25, 1.5, 2];
@@ -56,6 +60,10 @@ export default function SmartPlayer({
   onExpandFromMini,
   onCloseMini,
   forceInlineSignal = 0,
+  mediaId,
+  initialResumeSec = 0,
+  onProgress,
+  onRestart,
 }: SmartPlayerProps) {
   // Video / YouTube refs
   const videoRef = useRef<WebKitVideoElement | null>(null);
@@ -68,9 +76,23 @@ export default function SmartPlayer({
   const onEndedRef = useRef(onEnded);
   const onFatalErrorRef = useRef(onFatalError);
   const onPlayingRef = useRef(onPlaying);
+  const onProgressRef = useRef(onProgress);
+  const onRestartRef = useRef(onRestart);
+  const mediaIdRef = useRef(mediaId);
+  const initialResumeRef = useRef(initialResumeSec);
+  const [resumedStartSec, setResumedStartSec] = useState<number>(
+    initialResumeSec >= 10 ? Math.floor(initialResumeSec) : 0
+  );
   useEffect(() => { onEndedRef.current = onEnded; }, [onEnded]);
   useEffect(() => { onFatalErrorRef.current = onFatalError; }, [onFatalError]);
   useEffect(() => { onPlayingRef.current = onPlaying; }, [onPlaying]);
+  useEffect(() => { onProgressRef.current = onProgress; }, [onProgress]);
+  useEffect(() => { onRestartRef.current = onRestart; }, [onRestart]);
+  useEffect(() => { mediaIdRef.current = mediaId; }, [mediaId]);
+  useEffect(() => {
+    initialResumeRef.current = initialResumeSec;
+    setResumedStartSec(initialResumeSec >= 10 ? Math.floor(initialResumeSec) : 0);
+  }, [youtubeId, initialResumeSec]);
 
   // HLS status
   const [hlsStatus, setHlsStatus] = useState<'loading' | 'playing' | 'error'>('loading');
@@ -331,6 +353,10 @@ export default function SmartPlayer({
           enablejsapi: 1,
           origin: window.location.origin,
         };
+        const resumeAt = Math.floor(initialResumeRef.current || 0);
+        if (resumeAt >= 10) {
+          playerVars.start = resumeAt;
+        }
         if (subLang !== 'off') {
           playerVars.cc_load_policy = 1;
           playerVars.cc_lang_pref = subLang;
@@ -351,6 +377,20 @@ export default function SmartPlayer({
             },
             onStateChange: (ev) => {
               if (cancelled) return;
+              const mId = mediaIdRef.current;
+              if (mId && onProgressRef.current) {
+                try {
+                  const cur = ev.target.getCurrentTime();
+                  const dur = ev.target.getDuration();
+                  if (ev.data === 0 && dur > 0) {
+                    onProgressRef.current(mId, dur, dur);
+                  } else if (ev.data === 2 && Number.isFinite(cur) && cur >= 5) {
+                    onProgressRef.current(mId, cur, Number.isFinite(dur) ? dur : 0);
+                  }
+                } catch {
+                  // ignore
+                }
+              }
               if (ev.data === 0) {
                 onEndedRef.current?.();
               }
@@ -371,6 +411,18 @@ export default function SmartPlayer({
 
     return () => {
       cancelled = true;
+      const mId = mediaIdRef.current;
+      if (mId && onProgressRef.current && ytPlayerRef.current && ytReadyRef.current) {
+        try {
+          const cur = ytPlayerRef.current.getCurrentTime();
+          const dur = ytPlayerRef.current.getDuration();
+          if (Number.isFinite(cur) && cur >= 5) {
+            onProgressRef.current(mId, cur, Number.isFinite(dur) ? dur : 0);
+          }
+        } catch {
+          // ignore
+        }
+      }
       ytReadyRef.current = false;
       try {
         ytPlayerRef.current?.destroy();
@@ -382,6 +434,27 @@ export default function SmartPlayer({
     // Intentionally only re-init YouTube player when videoId / kind changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, youtubeId]);
+
+  // Sample YouTube playback progress every 5 seconds for Weiterschauen
+  useEffect(() => {
+    if (kind !== 'youtube' || !youtubeId || !mediaId) return;
+    let lastSavedSec = -1;
+    const timer = window.setInterval(() => {
+      const p = ytPlayerRef.current;
+      if (!p || !ytReadyRef.current || !onProgressRef.current) return;
+      try {
+        const cur = Math.floor(p.getCurrentTime());
+        const dur = Math.floor(p.getDuration());
+        if (Number.isFinite(cur) && cur >= 10 && Math.abs(cur - lastSavedSec) >= 4) {
+          lastSavedSec = cur;
+          onProgressRef.current(mediaId, cur, Number.isFinite(dur) ? dur : 0);
+        }
+      } catch {
+        // ignore
+      }
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [kind, youtubeId, mediaId]);
 
   // Apply YouTube caption language when subLang changes
   useEffect(() => {
@@ -711,6 +784,24 @@ export default function SmartPlayer({
     }
   };
 
+  const handleRestartFromZero = () => {
+    if (kind === 'youtube') {
+      const p = ytPlayerRef.current;
+      if (p && ytReadyRef.current) {
+        try {
+          p.seekTo(0, true);
+          p.playVideo();
+        } catch {
+          // ignore
+        }
+      }
+      setResumedStartSec(0);
+      if (mediaIdRef.current) {
+        onRestartRef.current?.(mediaIdRef.current);
+      }
+    }
+  };
+
   const handleSetSpeed = (targetRate: number) => {
     setSpeedNote(null);
     if (kind === 'youtube') {
@@ -935,6 +1026,17 @@ export default function SmartPlayer({
                 title="5 Sekunden zurückspulen"
               >
                 ↺ -5s
+              </button>
+            )}
+
+            {kind === 'youtube' && resumedStartSec >= 10 && (
+              <button
+                type="button"
+                className="kfCtrlBtn kfCtrlBtn--restart"
+                onClick={handleRestartFromZero}
+                title="Von 0:00 neu starten"
+              >
+                ↺ Von vorn
               </button>
             )}
 

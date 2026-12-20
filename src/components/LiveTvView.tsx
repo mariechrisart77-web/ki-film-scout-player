@@ -11,7 +11,13 @@ import {
   type LiveTvEpgResponse,
   type LiveScanResponse,
   type ProgramAlert,
+  type RadioStation,
+  type RadioStationsResponse,
+  type TonightEpgResponse,
+  type TonightProgramItem,
 } from '../model/liveTv';
+import type { PlaybackProgressEntry } from '../model/film';
+import { formatProgressTime, isResumableProgress, progressPercent } from '../lib/userStateStore';
 import {
   fetchLiveTvScan,
   fetchServerAlerts,
@@ -30,13 +36,16 @@ import {
 } from '../lib/liveTvStore';
 import SmartPlayer from './SmartPlayer';
 import LivePreviewCard from './LivePreviewCard';
+import RadioPlayerPanel from './RadioPlayerPanel';
 
 type CountryFilter = 'ALL' | ChannelCountry;
-type SortMode = 'recommended' | 'live-epg' | 'az';
-type RemoteSubTab = 'channels' | 'dmax' | 'alerts' | 'm3u';
+type SortMode = 'recommended' | 'favorites' | 'live-epg' | 'az';
+type RemoteSubTab = 'channels' | 'tonight' | 'dmax' | 'radio' | 'alerts' | 'm3u';
+type TonightFilter = 'ALL' | 'DMAX' | 'Crime & Polizei' | 'Kino & Serien' | 'Vollprogramm';
 
 const CATEGORY_ORDER = [
   'Crime & Polizei',
+  'Action & Motor',
   'Kino & Serien',
   'Vollprogramm',
   'Nachrichten',
@@ -63,6 +72,11 @@ interface LiveTvViewProps {
   onMiniChange?: (active: boolean) => void;
   onExpandFromMini?: () => void;
   forceInlineSignal?: number;
+  favoriteChannels?: string[];
+  onToggleFavoriteChannel?: (channelId: string) => void;
+  playbackProgress?: Record<string, PlaybackProgressEntry>;
+  onSaveProgress?: (mediaId: string, positionSec: number, durationSec: number) => void;
+  onClearProgress?: (mediaId: string) => void;
 }
 
 function loadLastChannelId(): string | null {
@@ -113,9 +127,21 @@ export default function LiveTvView({
   onMiniChange,
   onExpandFromMini,
   forceInlineSignal = 0,
+  favoriteChannels = [],
+  onToggleFavoriteChannel,
+  playbackProgress = {},
+  onSaveProgress,
+  onClearProgress,
 }: LiveTvViewProps) {
   // Active sub-tab (ONLY ONE panel open at a time!)
   const [subTab, setSubTab] = useState<RemoteSubTab>('channels');
+  const [tonightItems, setTonightItems] = useState<TonightProgramItem[]>([]);
+  const [tonightLoading, setTonightLoading] = useState(false);
+  const [tonightError, setTonightError] = useState<string | null>(null);
+  const [tonightFilter, setTonightFilter] = useState<TonightFilter>('ALL');
+  const [remindBusyId, setRemindBusyId] = useState<string | null>(null);
+  const [radioStations, setRadioStations] = useState<RadioStation[]>([]);
+  const [radioLoading, setRadioLoading] = useState(false);
 
   // Top unified inline player state
   const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
@@ -416,6 +442,114 @@ export default function LiveTvView({
     }
   }, [availableCategories, categoryFilter]);
 
+
+  const fetchTonight = useCallback(async () => {
+    setTonightLoading(true);
+    setTonightError(null);
+    try {
+      const res = await fetch('/api/live-tv/tonight?hours=6', { cache: 'no-store' });
+      const data = (await res.json()) as TonightEpgResponse;
+      if (data?.ok && Array.isArray(data.items)) {
+        setTonightItems(data.items);
+      } else {
+        setTonightError(data?.error || 'Programmübersicht gerade nicht erreichbar.');
+      }
+    } catch {
+      setTonightError('Programmübersicht konnte nicht geladen werden.');
+    } finally {
+      setTonightLoading(false);
+    }
+  }, []);
+
+  const fetchRadioStations = useCallback(async () => {
+    setRadioLoading(true);
+    try {
+      const res = await fetch('/api/live-tv/radio', { cache: 'no-store' });
+      const data = (await res.json()) as RadioStationsResponse;
+      if (data?.ok && Array.isArray(data.stations)) {
+        setRadioStations(data.stations);
+      }
+    } catch {
+      // keep existing
+    } finally {
+      setRadioLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (subTab === 'tonight' && tonightItems.length === 0 && !tonightLoading) {
+      fetchTonight();
+    }
+  }, [subTab, tonightItems.length, tonightLoading, fetchTonight]);
+
+  useEffect(() => {
+    if (subTab === 'radio' && radioStations.length === 0 && !radioLoading) {
+      fetchRadioStations();
+    }
+  }, [subTab, radioStations.length, radioLoading, fetchRadioStations]);
+
+  const favoriteSet = useMemo(() => new Set(favoriteChannels), [favoriteChannels]);
+
+  const favoriteChannelObjects = useMemo(() => {
+    if (favoriteChannels.length === 0) return [];
+    const byId = new Map(allChannels.map((c) => [c.id, c]));
+    const out: LiveChannel[] = [];
+    for (const id of favoriteChannels) {
+      const ch = byId.get(id);
+      if (ch) out.push(ch);
+    }
+    return out;
+  }, [favoriteChannels, allChannels]);
+
+  const activeAlertNorms = useMemo(() => {
+    return new Set(
+      alerts
+        .filter((a) => a.enabled)
+        .map((a) => a.keyword.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim())
+    );
+  }, [alerts]);
+
+  const isShowReminded = useCallback(
+    (cleanTitle: string) => {
+      const norm = cleanTitle
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+      if (!norm) return false;
+      if (activeAlertNorms.has(norm)) return true;
+      for (const kw of activeAlertNorms) {
+        if (kw.length >= 4 && (norm.includes(kw) || kw.includes(norm))) return true;
+      }
+      return false;
+    },
+    [activeAlertNorms]
+  );
+
+  const handleRemindShow = useCallback(
+    async (item: TonightProgramItem) => {
+      const keyword = item.cleanTitle || item.title;
+      const channel: AlertChannel = item.channelId === 'dmax-es' ? 'DMAX España' : 'Alle Sender';
+      setRemindBusyId(item.id);
+      try {
+        const res = await postAlertAction({ action: 'add', keyword, channel });
+        if (res?.ok && Array.isArray(res.alerts)) {
+          setAlerts(res.alerts);
+          saveLocalAlerts(res.alerts);
+          showToast(`🔔 Erinnerung für „${keyword}“ gespeichert`);
+        }
+      } finally {
+        setRemindBusyId(null);
+      }
+    },
+    [showToast]
+  );
+
+  const filteredTonightItems = useMemo(() => {
+    if (tonightFilter === 'ALL') return tonightItems;
+    return tonightItems.filter((item) => item.category === tonightFilter);
+  }, [tonightItems, tonightFilter]);
+
   const filteredChannels = useMemo(() => {
     const q = channelSearch.trim().toLowerCase();
     const indexMap = new Map<string, number>();
@@ -439,6 +573,16 @@ export default function LiveTvView({
       );
     });
 
+    if (sortMode === 'favorites') {
+      return [...matched].sort((a, b) => {
+        const aFav = favoriteSet.has(a.id) ? 1 : 0;
+        const bFav = favoriteSet.has(b.id) ? 1 : 0;
+        if (aFav !== bFav) return bFav - aFav;
+        const rDiff = getCategoryRank(a.category) - getCategoryRank(b.category);
+        if (rDiff !== 0) return rDiff;
+        return (indexMap.get(a.id) ?? 0) - (indexMap.get(b.id) ?? 0);
+      });
+    }
     if (sortMode === 'az') {
       return [...matched].sort((a, b) => a.name.localeCompare(b.name, 'de'));
     }
@@ -458,7 +602,7 @@ export default function LiveTvView({
       if (rDiff !== 0) return rDiff;
       return (indexMap.get(a.id) ?? 0) - (indexMap.get(b.id) ?? 0);
     });
-  }, [allChannels, countryFilter, categoryFilter, sortMode, channelSearch, reachableOnly, reachableIdSet, liveEpg]);
+  }, [allChannels, countryFilter, categoryFilter, sortMode, channelSearch, reachableOnly, reachableIdSet, liveEpg, favoriteSet]);
 
   // Channel list used for ◀ Zurück / ▶ Nächster remote stepping
   const remoteChannelPool = useMemo(() => {
@@ -888,6 +1032,14 @@ export default function LiveTvView({
               onExpandFromMini={onExpandFromMini}
               onCloseMini={() => setNowPlaying(null)}
               forceInlineSignal={forceInlineSignal}
+              mediaId={nowPlaying.episode.id}
+              initialResumeSec={
+                isResumableProgress(playbackProgress[nowPlaying.episode.id])
+                  ? playbackProgress[nowPlaying.episode.id].positionSec
+                  : 0
+              }
+              onProgress={onSaveProgress}
+              onRestart={onClearProgress}
             />
           ) : (
             <div className="remoteStage__placeholder">
@@ -974,13 +1126,42 @@ export default function LiveTvView({
           onSwitch={() => {
             const target = previewChannel;
             setPreviewChannel(null);
-            handleSelectChannel(target, true);
+            handleSelectChannel(target, false);
           }}
           onClose={() => setPreviewChannel(null)}
         />
       )}
 
-      {/* 3. CLEAN 4-PILL SUB-TAB BAR — ONLY ONE PANEL OPEN AT A TIME */}
+      {/* 2c. ⭐ FAVORITEN-LEISTE (HORIZONTAL SCROLLABLE CHIP BAR) */}
+      {favoriteChannelObjects.length > 0 && (
+        <section className="favBar" aria-label="Favoriten-Sender">
+          <span className="favBar__label">⭐ Favoriten</span>
+          <div className="favBar__chips">
+            {favoriteChannelObjects.map((ch) => {
+              const isSelected = nowPlaying?.kind === 'channel' && nowPlaying.channel.id === ch.id;
+              const flag = ch.country === 'ES' ? '🇪🇸' : ch.country === 'DE' ? '🇩🇪' : '📁';
+              return (
+                <button
+                  key={ch.id}
+                  type="button"
+                  className={`favChip ${isSelected ? 'favChip--active' : ''}`}
+                  onClick={() => handleSelectChannel(ch, false)}
+                >
+                  {ch.logo ? (
+                    <img src={ch.logo} alt="" className="favChip__logo" loading="lazy" />
+                  ) : (
+                    <span className="favChip__flag">{flag}</span>
+                  )}
+                  <span className="favChip__name">{ch.name}</span>
+                  {isSelected && <span className="favChip__dot" aria-label="Läuft" />}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* 3. HORIZONTALLY SCROLLABLE iOS SUB-TAB BAR */}
       <nav className="remoteSubTabs" aria-label="Live-TV Bereiche">
         <button
           type="button"
@@ -992,14 +1173,30 @@ export default function LiveTvView({
         </button>
         <button
           type="button"
+          className={`remoteSubTab ${subTab === 'tonight' ? 'remoteSubTab--active' : ''}`}
+          aria-pressed={subTab === 'tonight'}
+          onClick={() => setSubTab('tonight')}
+        >
+          📅 Programm
+        </button>
+        <button
+          type="button"
           className={`remoteSubTab ${subTab === 'dmax' ? 'remoteSubTab--active' : ''}`}
           aria-pressed={subTab === 'dmax'}
           onClick={() => setSubTab('dmax')}
         >
-          🚓 DMAX ({DMAX_YOUTUBE_EPISODES.length})
+          🚔 DMAX &amp; Polizei
           {epg?.matchedAlertsNow && epg.matchedAlertsNow.length > 0 && (
             <span className="remoteSubTab__dot" aria-label="Live-Treffer" />
           )}
+        </button>
+        <button
+          type="button"
+          className={`remoteSubTab ${subTab === 'radio' ? 'remoteSubTab--active' : ''}`}
+          aria-pressed={subTab === 'radio'}
+          onClick={() => setSubTab('radio')}
+        >
+          📻 Radio
         </button>
         <button
           type="button"
@@ -1015,7 +1212,7 @@ export default function LiveTvView({
           aria-pressed={subTab === 'm3u'}
           onClick={() => setSubTab('m3u')}
         >
-          📁 Eigene{counts.CUSTOM > 0 ? ` (${counts.CUSTOM})` : ''}
+          📋 M3U{counts.CUSTOM > 0 ? ` (${counts.CUSTOM})` : ''}
         </button>
       </nav>
 
@@ -1074,6 +1271,15 @@ export default function LiveTvView({
                 >
                   Empfohlen
                 </button>
+                {favoriteChannels.length > 0 && (
+                  <button
+                    type="button"
+                    className={`tvGuideSortBtn ${sortMode === 'favorites' ? 'tvGuideSortBtn--active' : ''}`}
+                    onClick={() => setSortMode('favorites')}
+                  >
+                    ★ Favoriten
+                  </button>
+                )}
                 <button
                   type="button"
                   className={`tvGuideSortBtn ${sortMode === 'live-epg' ? 'tvGuideSortBtn--active' : ''}`}
@@ -1155,7 +1361,7 @@ export default function LiveTvView({
                     <button
                       type="button"
                       className="tvGuideRow__main"
-                      onClick={() => handleSelectChannel(ch, true)}
+                      onClick={() => handleSelectChannel(ch, false)}
                     >
                       <span className="tvGuideRow__logoWrap">
                         {ch.logo ? (
@@ -1210,6 +1416,20 @@ export default function LiveTvView({
                     </button>
 
                     <div className="tvGuideRow__actions">
+                      {onToggleFavoriteChannel && (
+                        <button
+                          type="button"
+                          className={`tvGuideRow__starBtn ${favoriteSet.has(ch.id) ? 'tvGuideRow__starBtn--active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleFavoriteChannel(ch.id);
+                          }}
+                          aria-label={favoriteSet.has(ch.id) ? `${ch.name} aus Favoriten entfernen` : `${ch.name} zu Favoriten hinzufügen`}
+                          title={favoriteSet.has(ch.id) ? 'Aus Favoriten entfernen' : 'Als Favorit anpinnen'}
+                        >
+                          {favoriteSet.has(ch.id) ? '★' : '☆'}
+                        </button>
+                      )}
                       {!isSelected && (
                         <button
                           type="button"
@@ -1242,6 +1462,131 @@ export default function LiveTvView({
             </div>
           )}
         </section>
+      )}
+
+      {/* PANEL A2: HEUTE ABEND TV-PROGRAMM + 🔔 ERINNERN */}
+      {subTab === 'tonight' && (
+        <section className="remotePanel" aria-label="Jetzt und Gleich im TV">
+          <div className="tonightHead">
+            <div>
+              <h2 className="remotePanel__title">📅 Jetzt &amp; Gleich im TV</h2>
+              <p className="remotePanel__sub">
+                Nächste 6 Stunden (Europe/Madrid) · DMAX, Pluto Crime &amp; spanisches TV
+              </p>
+            </div>
+            <button
+              type="button"
+              className="liveSecondaryBtn"
+              onClick={fetchTonight}
+              disabled={tonightLoading}
+            >
+              {tonightLoading ? '⏳' : '🔄'}
+            </button>
+          </div>
+
+          <div className="tvGuideCatRow tonightFilters" role="group" aria-label="Programm filtern">
+            {(['ALL', 'DMAX', 'Crime & Polizei', 'Kino & Serien', 'Vollprogramm'] as TonightFilter[]).map(
+              (f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={`tvGuideCatChip ${tonightFilter === f ? 'tvGuideCatChip--active' : ''}`}
+                  onClick={() => setTonightFilter(f)}
+                >
+                  {f === 'ALL' ? 'Alle' : f}
+                </button>
+              )
+            )}
+          </div>
+
+          {tonightLoading && tonightItems.length === 0 ? (
+            <div className="epgLoading">⏳ Lade Programm für die nächsten 6 Stunden…</div>
+          ) : tonightError && tonightItems.length === 0 ? (
+            <div className="epgFallback">⚠️ {tonightError}</div>
+          ) : filteredTonightItems.length === 0 ? (
+            <div className="alertsEmpty">Keine Sendungen in dieser Kategorie für die nächsten 6 Stunden.</div>
+          ) : (
+            <div className="tonightList">
+              {filteredTonightItems.map((item) => {
+                const reminded = isShowReminded(item.cleanTitle || item.title);
+                const playableChannel = item.playable
+                  ? allChannels.find((c) => c.id === item.channelId) || null
+                  : null;
+                return (
+                  <article
+                    key={item.id}
+                    className={`tonightCard ${item.isLive ? 'tonightCard--live' : ''}`}
+                  >
+                    <div className="tonightCard__top">
+                      <span className="tonightCard__time">{item.timeLabel}</span>
+                      <span className="tonightCard__channel">{item.channelName}</span>
+                      <span className="tonightCard__cat">{item.category}</span>
+                      {item.isLive && (
+                        <span className="tonightCard__liveBadge">
+                          ● Live · noch {item.remainingMin} Min.
+                        </span>
+                      )}
+                    </div>
+
+                    <h3 className="tonightCard__title">{item.title}</h3>
+
+                    {item.isLive && (
+                      <div className="tvGuideRow__progressTrack" aria-hidden="true">
+                        <div
+                          className="tvGuideRow__progressFill"
+                          style={{ width: `${item.progressPct}%` }}
+                        />
+                      </div>
+                    )}
+
+                    <div className="tonightCard__actions">
+                      {item.isLive && playableChannel && (
+                        <button
+                          type="button"
+                          className="tonightBtn tonightBtn--play"
+                          onClick={() => handleSelectChannel(playableChannel, false)}
+                        >
+                          ▶ Einschalten
+                        </button>
+                      )}
+                      {item.isLive && !playableChannel && item.externalUrl && (
+                        <a
+                          href={item.externalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="tonightBtn tonightBtn--play"
+                        >
+                          ▶ Einschalten (Tivify) ↗
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        className={`tonightBtn ${reminded ? 'tonightBtn--reminded' : 'tonightBtn--remind'}`}
+                        disabled={reminded || remindBusyId === item.id}
+                        onClick={() => handleRemindShow(item)}
+                      >
+                        {reminded
+                          ? '✅ Gemerkt'
+                          : remindBusyId === item.id
+                          ? '⏳ Speichere…'
+                          : '🔔 Erinnern'}
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* PANEL RADIO: 📻 SPANISCHES RADIO ZUM LERNEN */}
+      {subTab === 'radio' && (
+        <RadioPlayerPanel
+          stations={radioStations}
+          loading={radioLoading}
+          onStopTvForRadio={() => setNowPlaying(null)}
+        />
       )}
 
       {/* PANEL B: DMAX & POLIZEI (TIVIFY LIVE + PLUTO CRIME LIVE + INLINE EPISODES + EPG) */}
@@ -1290,7 +1635,7 @@ export default function LiveTvView({
                       <button
                         type="button"
                         className="tvGuideRow__main"
-                        onClick={() => handleSelectChannel(ch, true)}
+                        onClick={() => handleSelectChannel(ch, false)}
                       >
                         <span className="tvGuideRow__logoWrap">
                           {ch.logo ? (
@@ -1333,6 +1678,20 @@ export default function LiveTvView({
                         </span>
                       </button>
                       <div className="tvGuideRow__actions">
+                        {onToggleFavoriteChannel && (
+                          <button
+                            type="button"
+                            className={`tvGuideRow__starBtn ${favoriteSet.has(ch.id) ? 'tvGuideRow__starBtn--active' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleFavoriteChannel(ch.id);
+                            }}
+                            aria-label={favoriteSet.has(ch.id) ? `${ch.name} aus Favoriten entfernen` : `${ch.name} zu Favoriten hinzufügen`}
+                            title={favoriteSet.has(ch.id) ? 'Aus Favoriten entfernen' : 'Als Favorit anpinnen'}
+                          >
+                            {favoriteSet.has(ch.id) ? '★' : '☆'}
+                          </button>
+                        )}
                         {!isSelected && (
                           <button
                             type="button"
@@ -1388,6 +1747,9 @@ export default function LiveTvView({
             {filteredDmaxEpisodes.map((ep) => {
               const isSelected =
                 nowPlaying?.kind === 'episode' && nowPlaying.episode.id === ep.id;
+              const epProg = playbackProgress[ep.id];
+              const epHasResume = isResumableProgress(epProg);
+              const epPct = epHasResume ? progressPercent(epProg) : 0;
               return (
                 <button
                   key={ep.id}
@@ -1406,6 +1768,16 @@ export default function LiveTvView({
                     <span className="dmaxYtCard__lang">{ep.language}</span>
                     {ep.duration && (
                       <span className="dmaxYtCard__duration">{ep.duration}</span>
+                    )}
+                    {epHasResume && epProg && (
+                      <>
+                        <span className="resumePill resumePill--sm">
+                          ▶ Weiter ab {formatProgressTime(epProg.positionSec)}
+                        </span>
+                        <span className="resumeBarTrack" aria-hidden="true">
+                          <span className="resumeBarFill" style={{ width: `${epPct}%` }} />
+                        </span>
+                      </>
                     )}
                   </div>
                   <div className="dmaxYtCard__body">

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import type { LiveChannel } from '../model/liveTv';
 
@@ -15,6 +16,14 @@ export default function LivePreviewCard({
 }: LivePreviewCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'playing' | 'error'>('loading');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -38,7 +47,6 @@ export default function LivePreviewCard({
     video.addEventListener('canplay', markPlaying);
     video.addEventListener('error', markError);
 
-    // Prefer native Apple HLS on iOS/Safari for muted inline autoplay + low battery + CORS freedom
     const supportsNativeHls = Boolean(
       video.canPlayType('application/vnd.apple.mpegurl') ||
         video.canPlayType('application/x-mpegURL')
@@ -46,9 +54,7 @@ export default function LivePreviewCard({
 
     if (supportsNativeHls) {
       video.src = channel.streamUrl;
-      video.play().catch(() => {
-        // Autoplay might wait a tick; keep loading/playing state clean
-      });
+      video.play().catch(() => {});
     } else if (Hls.isSupported()) {
       hls = new Hls({
         enableWorker: true,
@@ -93,29 +99,30 @@ export default function LivePreviewCard({
 
   const flag = channel.country === 'ES' ? '🇪🇸' : channel.country === 'DE' ? '🇩🇪' : '📁';
 
-  return (
-    <section className="kfPreviewCard" aria-label={`Live-Vorschau: ${channel.name}`}>
-      <div className="kfPreviewCard__header">
-        <div className="kfPreviewCard__titleWrap">
-          <span className="kfPreviewCard__eyebrow">👁 Vorschau</span>
-          <strong className="kfPreviewCard__name" title={channel.name}>
-            {flag} {channel.name}
-          </strong>
-          <span className="kfPreviewCard__mutedBadge">Stumm</span>
-        </div>
+  const modal = (
+    <div
+      className="kfPreviewOverlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Live-Vorschau: ${channel.name}`}
+      onClick={onClose}
+    >
+      <section
+        className="kfPreviewPopup"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="kfPreviewPopup__header">
+          <div className="kfPreviewPopup__titleWrap">
+            <span className="kfPreviewPopup__eyebrow">👁 Vorschau</span>
+            <strong className="kfPreviewPopup__name" title={channel.name}>
+              {flag} {channel.name}
+            </strong>
+            <span className="kfPreviewPopup__mutedBadge">Stumm</span>
+          </div>
 
-        <div className="kfPreviewCard__actions">
           <button
             type="button"
-            className="kfPreviewCard__switchBtn"
-            onClick={onSwitch}
-            title="Diesen Sender mit Ton im Hauptplayer öffnen"
-          >
-            ⇄ Wechseln
-          </button>
-          <button
-            type="button"
-            className="kfPreviewCard__closeBtn"
+            className="kfPreviewPopup__closeBtn"
             onClick={onClose}
             aria-label="Vorschau schließen"
             title="Schließen"
@@ -123,28 +130,56 @@ export default function LivePreviewCard({
             ✕
           </button>
         </div>
-      </div>
 
-      <div className="kfPreviewCard__stage" onClick={onSwitch} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSwitch(); }}>
-        <video
-          ref={videoRef}
-          className="kfPreviewCard__video"
-          muted
-          playsInline
-          autoPlay
-          webkit-playsinline="true"
-        />
-        {status === 'loading' && (
-          <div className="kfPreviewCard__overlay">
-            <span>⏳ Lade Vorschau…</span>
-          </div>
-        )}
-        {status === 'error' && (
-          <div className="kfPreviewCard__overlay kfPreviewCard__overlay--err">
-            <span>⚠️ Vorschau im Browser nicht direkt ladbar — tippe „⇄ Wechseln“ zum Testen.</span>
-          </div>
-        )}
-      </div>
-    </section>
+        <div
+          className="kfPreviewPopup__stage"
+          onClick={onSwitch}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') onSwitch();
+          }}
+        >
+          <video
+            ref={videoRef}
+            className="kfPreviewPopup__video"
+            muted
+            playsInline
+            autoPlay
+            webkit-playsinline="true"
+          />
+          {status === 'loading' && (
+            <div className="kfPreviewPopup__status">
+              <span>⏳ Lade Vorschau…</span>
+            </div>
+          )}
+          {status === 'error' && (
+            <div className="kfPreviewPopup__status kfPreviewPopup__status--err">
+              <span>⚠️ Vorschau im Browser nicht direkt ladbar — tippe unten auf „Wechseln“.</span>
+            </div>
+          )}
+        </div>
+
+        <div className="kfPreviewPopup__footer">
+          <button
+            type="button"
+            className="kfPreviewPopup__switchBtn"
+            onClick={onSwitch}
+          >
+            ⇄ Zu diesem Sender wechseln
+          </button>
+          <button
+            type="button"
+            className="kfPreviewPopup__cancelBtn"
+            onClick={onClose}
+          >
+            Abbrechen
+          </button>
+        </div>
+      </section>
+    </div>
   );
+
+  if (typeof document === 'undefined') return modal;
+  return createPortal(modal, document.body);
 }

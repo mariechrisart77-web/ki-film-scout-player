@@ -141,3 +141,52 @@ export interface DmaxYoutubeEpisode {
 }
 
 export { DMAX_YOUTUBE_EPISODES } from '../data/dmaxVideos';
+
+export interface TonightProgramItem {
+  id: string;
+  channelId: string;
+  channelName: string;
+  channelLogo: string;
+  category: string;
+  country: string;
+  playable: boolean;
+  externalUrl: string;
+  title: string;
+  cleanTitle: string;
+  start: string;
+  stop: string;
+  timeLabel: string;
+  startLocal: string;
+  isLive: boolean;
+  durationMin: number;
+  remainingMin: number;
+  progressPct: number;
+}
+
+export interface TonightEpgResponse {
+  ok: boolean;
+  updatedAt: string;
+  hours: number;
+  count: number;
+  items: TonightProgramItem[];
+  error?: string;
+}
+
+export interface RadioStation {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  learningTip: string;
+  streamUrl: string;
+  format: 'm3u8' | 'aac' | 'mp3' | string;
+  logo: string;
+}
+
+export interface RadioStationsResponse {
+  ok: boolean;
+  updatedAt: string;
+  count: number;
+  stations: RadioStation[];
+  error?: string;
+}

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kinoflow-shell-v5';
+const CACHE_NAME = 'kinoflow-shell-v6';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',

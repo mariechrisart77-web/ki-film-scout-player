@@ -10,6 +10,8 @@ import {
   getDmaxEpg,
   getLiveTvChannels,
   getLiveTvEpg,
+  getLiveTvTonight,
+  getSpanishRadioStations,
   scanLiveTvChannels,
   fetchExternalM3u,
 } from './liveTv.mjs';
@@ -91,12 +93,40 @@ function sanitizeSources(arr) {
   return out;
 }
 
+
+function sanitizePlaybackProgress(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return {};
+  const entries = [];
+  for (const [key, val] of Object.entries(obj)) {
+    const id = typeof key === 'string' ? key.trim().slice(0, 100) : '';
+    if (!id || !val || typeof val !== 'object') continue;
+    const positionSec = Number(val.positionSec);
+    const durationSec = Number(val.durationSec);
+    if (!Number.isFinite(positionSec) || positionSec < 0) continue;
+    const cleanDur = Number.isFinite(durationSec) && durationSec > 0 ? Math.round(durationSec) : 0;
+    const cleanPos = Math.round(positionSec);
+    const updatedAt =
+      typeof val.updatedAt === 'string' && val.updatedAt.trim()
+        ? val.updatedAt.trim().slice(0, 40)
+        : new Date().toISOString();
+    entries.push([id, { positionSec: cleanPos, durationSec: cleanDur, updatedAt }]);
+  }
+  entries.sort((a, b) => (b[1].updatedAt || '').localeCompare(a[1].updatedAt || ''));
+  const out = {};
+  for (const [id, rec] of entries.slice(0, 300)) {
+    out[id] = rec;
+  }
+  return out;
+}
+
 function defaultUserState() {
   return {
     watchedIds: [],
     watchlistIds: [],
     skippedIds: [],
     sources: [],
+    favoriteChannels: [],
+    playbackProgress: {},
     alerts: createDefaultAlerts(),
     pinScope: 'off',
     pinSalt: '',
@@ -114,6 +144,8 @@ async function loadUserState() {
     base.watchlistIds = uniqueStrings(raw.watchlistIds);
     base.skippedIds = uniqueStrings(raw.skippedIds);
     base.sources = sanitizeSources(raw.sources);
+    base.favoriteChannels = uniqueStrings(raw.favoriteChannels);
+    base.playbackProgress = sanitizePlaybackProgress(raw.playbackProgress);
     base.pinScope = ALLOWED_PIN_SCOPES.has(raw.pinScope) ? raw.pinScope : 'off';
     base.pinSalt = typeof raw.pinSalt === 'string' ? raw.pinSalt : '';
     base.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash : '';
@@ -212,6 +244,8 @@ function serializePublicState(state) {
     watchlistIds: state.watchlistIds,
     skippedIds: state.skippedIds || [],
     sources: Array.isArray(state.sources) ? state.sources : [],
+    favoriteChannels: uniqueStrings(state.favoriteChannels),
+    playbackProgress: sanitizePlaybackProgress(state.playbackProgress),
     pinConfigured: pinCfg.configured,
     pinScope: pinCfg.scope,
     updatedAt: state.updatedAt,
@@ -883,6 +917,31 @@ app.get('/api/live-tv/epg', async (_req, res) => {
   }
 });
 
+
+app.get('/api/live-tv/tonight', async (req, res) => {
+  try {
+    const hours = Number(req.query?.hours) || 6;
+    const payload = await getLiveTvTonight({ hours });
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json(payload);
+  } catch (err) {
+    console.error('Failed to build tonight EPG:', err);
+    res.status(500).json({
+      ok: false,
+      updatedAt: new Date().toISOString(),
+      hours: 6,
+      count: 0,
+      items: [],
+      error: 'Programmübersicht konnte nicht geladen werden.',
+    });
+  }
+});
+
+app.get('/api/live-tv/radio', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.json(getSpanishRadioStations());
+});
+
 app.get('/api/live-tv/channels', async (_req, res) => {
   try {
     const data = await getLiveTvChannels();
@@ -1082,6 +1141,85 @@ async function fetchYoutubeCaptions(videoId, lang) {
   CAPTIONS_CACHE.set(cacheKey, { at: Date.now(), result });
   return result;
 }
+
+
+app.post('/api/state/favorites', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const state = await loadUserState();
+    const set = new Set(uniqueStrings(state.favoriteChannels));
+
+    if (Array.isArray(body.favoriteChannels)) {
+      state.favoriteChannels = uniqueStrings(body.favoriteChannels).slice(0, 100);
+    } else if (typeof body.channelId === 'string' && body.channelId.trim()) {
+      const id = body.channelId.trim().slice(0, 100);
+      const shouldFav = typeof body.favorite === 'boolean' ? body.favorite : !set.has(id);
+      if (shouldFav) {
+        set.add(id);
+      } else {
+        set.delete(id);
+      }
+      state.favoriteChannels = Array.from(set).slice(0, 100);
+    } else {
+      return res.status(400).json({ ok: false, error: 'channelId oder favoriteChannels erforderlich.' });
+    }
+
+    await saveUserState(state);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, favoriteChannels: state.favoriteChannels, updatedAt: state.updatedAt });
+  } catch (err) {
+    console.error('Failed to update favorite channels:', err);
+    return res.status(500).json({ ok: false, error: 'Favoriten konnten nicht gespeichert werden.' });
+  }
+});
+
+app.post('/api/state/progress', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const state = await loadUserState();
+    const next = sanitizePlaybackProgress(state.playbackProgress);
+
+    if (body.playbackProgress && typeof body.playbackProgress === 'object' && !Array.isArray(body.playbackProgress)) {
+      const incoming = sanitizePlaybackProgress(body.playbackProgress);
+      for (const [id, rec] of Object.entries(incoming)) {
+        const prev = next[id];
+        if (!prev || (rec.updatedAt || '') >= (prev.updatedAt || '')) {
+          next[id] = rec;
+        }
+      }
+    } else if (typeof body.removeId === 'string' && body.removeId.trim()) {
+      delete next[body.removeId.trim()];
+    } else if (typeof body.mediaId === 'string' && body.mediaId.trim()) {
+      const id = body.mediaId.trim().slice(0, 100);
+      const positionSec = Number(body.positionSec);
+      const durationSec = Number(body.durationSec);
+      if (!Number.isFinite(positionSec) || positionSec < 0) {
+        return res.status(400).json({ ok: false, error: 'Ungültige positionSec.' });
+      }
+      const cleanDur = Number.isFinite(durationSec) && durationSec > 0 ? Math.round(durationSec) : 0;
+      const cleanPos = Math.round(positionSec);
+      if (cleanPos < 5 || (cleanDur > 0 && cleanPos / cleanDur >= 0.94)) {
+        delete next[id];
+      } else {
+        next[id] = {
+          positionSec: cleanPos,
+          durationSec: cleanDur,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+    } else {
+      return res.status(400).json({ ok: false, error: 'mediaId, removeId oder playbackProgress erforderlich.' });
+    }
+
+    state.playbackProgress = sanitizePlaybackProgress(next);
+    await saveUserState(state);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, playbackProgress: state.playbackProgress, updatedAt: state.updatedAt });
+  } catch (err) {
+    console.error('Failed to update playback progress:', err);
+    return res.status(500).json({ ok: false, error: 'Fortschritt konnte nicht gespeichert werden.' });
+  }
+});
 
 app.get('/api/captions', async (req, res) => {
   const v = typeof req.query.v === 'string' ? req.query.v.trim() : '';

@@ -80,11 +80,19 @@ export interface CustomSource {
   note?: string;
 }
 
+export interface PlaybackProgressEntry {
+  positionSec: number;
+  durationSec: number;
+  updatedAt: string;
+}
+
 export interface UserStateResponse {
   watchedIds: string[];
   watchlistIds: string[];
   skippedIds?: string[];
   sources?: CustomSource[];
+  favoriteChannels?: string[];
+  playbackProgress?: Record<string, PlaybackProgressEntry>;
   pinConfigured: boolean;
   pinScope: PinScope;
   updatedAt: string;

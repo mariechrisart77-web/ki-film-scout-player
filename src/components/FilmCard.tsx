@@ -1,4 +1,5 @@
-import type { FeedbackEntry, Film } from '../model/film';
+import type { FeedbackEntry, Film, PlaybackProgressEntry } from '../model/film';
+import { formatProgressTime, isResumableProgress, progressPercent } from '../lib/userStateStore';
 import { platformName } from '../model/film';
 import Thumb from './Thumb';
 
@@ -8,6 +9,7 @@ interface FilmCardProps {
   watched: boolean;
   saved: boolean;
   seriesCount?: number;
+  progress?: PlaybackProgressEntry;
   onSelect: (film: Film) => void;
   onToggleWatched: (filmId: string) => void;
   onToggleWatchlist: (filmId: string) => void;
@@ -25,11 +27,14 @@ export default function FilmCard({
   watched,
   saved,
   seriesCount,
+  progress,
   onSelect,
   onToggleWatched,
   onToggleWatchlist,
 }: FilmCardProps) {
   const dubbedTracks = film.audioTracks.filter((t) => t === 'DE' || t === 'ES');
+  const hasResume = isResumableProgress(progress);
+  const resumePct = hasResume ? progressPercent(progress) : 0;
 
   return (
     <article
@@ -76,6 +81,14 @@ export default function FilmCard({
         </div>
 
         <span className="durationBadge">{film.duration}</span>
+        {hasResume && progress && (
+          <>
+            <span className="resumePill">▶ Weiter ab {formatProgressTime(progress.positionSec)}</span>
+            <span className="resumeBarTrack" aria-hidden="true">
+              <span className="resumeBarFill" style={{ width: `${resumePct}%` }} />
+            </span>
+          </>
+        )}
 
         <div className="filmCard__playOverlay" aria-hidden="true">
           <span className="filmCard__playIcon">▶</span>

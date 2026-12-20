@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import './App.css';
 import './kinoflow.css';
-import type { CustomSource, FeedbackEntry, Film, PinScope, SortOption } from './model/film';
+import type { CustomSource, FeedbackEntry, Film, PinScope, PlaybackProgressEntry, SortOption } from './model/film';
 import {
   loadLocalFeedback,
   saveLocalFeedbackEntry,
@@ -32,6 +32,16 @@ import {
   saveLocalSources,
   syncAddSource,
   syncRemoveSource,
+  loadLocalFavoriteChannels,
+  saveLocalFavoriteChannels,
+  syncFavoriteChannelToggle,
+  loadLocalPlaybackProgress,
+  saveLocalPlaybackProgress,
+  syncPlaybackProgress,
+  clearPlaybackProgress,
+  isResumableProgress,
+  formatProgressTime,
+  progressPercent,
 } from './lib/userStateStore';
 import {
   buildSeriesMap,
@@ -130,6 +140,8 @@ export default function App() {
   const [watchlistIds, setWatchlistIds] = useState<string[]>(() => loadLocalWatchlistIds());
   const [skippedIds, setSkippedIds] = useState<string[]>(() => loadLocalSkippedIds());
   const [sources, setSources] = useState<CustomSource[]>(() => loadLocalSources());
+  const [favoriteChannels, setFavoriteChannels] = useState<string[]>(() => loadLocalFavoriteChannels());
+  const [playbackProgress, setPlaybackProgress] = useState<Record<string, PlaybackProgressEntry>>(() => loadLocalPlaybackProgress());
   const [miniOwnerTab, setMiniOwnerTab] = useState<MiniOwnerTab>(null);
   const [forceInlineSignal, setForceInlineSignal] = useState(0); void setForceInlineSignal;
   const [zapInitialMix, setZapInitialMix] = useState<ZapSourceMix>('all');
@@ -234,6 +246,25 @@ export default function App() {
         ]);
         setSources(mergedSources);
       }
+
+      const serverFavs = Array.isArray(serverState.favoriteChannels) ? serverState.favoriteChannels : [];
+      const localFavs = loadLocalFavoriteChannels();
+      const mergedFavs = saveLocalFavoriteChannels([...serverFavs, ...localFavs]);
+      setFavoriteChannels(mergedFavs);
+
+      const serverProg =
+        serverState.playbackProgress && typeof serverState.playbackProgress === 'object'
+          ? serverState.playbackProgress
+          : {};
+      const localProg = loadLocalPlaybackProgress();
+      const mergedProg: Record<string, PlaybackProgressEntry> = { ...serverProg };
+      for (const [k, v] of Object.entries(localProg)) {
+        if (!mergedProg[k] || (v.updatedAt || '') > (mergedProg[k].updatedAt || '')) {
+          mergedProg[k] = v;
+        }
+      }
+      saveLocalPlaybackProgress(mergedProg);
+      setPlaybackProgress(mergedProg);
     });
   }, [fetchFilms]);
 
@@ -565,6 +596,55 @@ export default function App() {
     }
   }, []);
 
+  const handleToggleFavoriteChannel = useCallback((channelId: string) => {
+    setFavoriteChannels((prev) => {
+      const exists = prev.includes(channelId);
+      const next = exists ? prev.filter((id) => id !== channelId) : [channelId, ...prev];
+      saveLocalFavoriteChannels(next);
+      syncFavoriteChannelToggle(channelId, !exists).then((serverFavs) => {
+        if (serverFavs) {
+          saveLocalFavoriteChannels(serverFavs);
+          setFavoriteChannels(serverFavs);
+        }
+      });
+      return next;
+    });
+  }, []);
+
+  const handleSaveProgress = useCallback(
+    (mediaId: string, positionSec: number, durationSec: number) => {
+      const cleanPos = Math.round(positionSec);
+      const cleanDur = Number.isFinite(durationSec) && durationSec > 0 ? Math.round(durationSec) : 0;
+      setPlaybackProgress((prev) => {
+        const next = { ...prev };
+        if (cleanPos < 5 || (cleanDur > 0 && cleanPos / cleanDur >= 0.94)) {
+          delete next[mediaId];
+        } else {
+          next[mediaId] = {
+            positionSec: cleanPos,
+            durationSec: cleanDur,
+            updatedAt: new Date().toISOString(),
+          };
+        }
+        saveLocalPlaybackProgress(next);
+        return next;
+      });
+      syncPlaybackProgress(mediaId, cleanPos, cleanDur);
+    },
+    []
+  );
+
+  const handleClearProgress = useCallback((mediaId: string) => {
+    setPlaybackProgress((prev) => {
+      if (!prev[mediaId]) return prev;
+      const next = { ...prev };
+      delete next[mediaId];
+      saveLocalPlaybackProgress(next);
+      return next;
+    });
+    clearPlaybackProgress(mediaId);
+  }, []);
+
   const handleRemoveSource = useCallback(async (id: string) => {
     setSources((prev) => saveLocalSources(prev.filter((s) => s.id !== id)));
     const serverList = await syncRemoveSource(id);
@@ -648,6 +728,21 @@ export default function App() {
       </div>
     );
   }
+
+  const continueWatchingFilms = useMemo(() => {
+    return films
+      .filter((f) => {
+        if (f.adult && adultMode === 'off') return false;
+        if (!f.adult && adultMode === 'only') return false;
+        return isResumableProgress(playbackProgress[f.id]);
+      })
+      .sort((a, b) => {
+        const ua = playbackProgress[a.id]?.updatedAt || '';
+        const ub = playbackProgress[b.id]?.updatedAt || '';
+        return ub.localeCompare(ua);
+      })
+      .slice(0, 10);
+  }, [films, adultMode, playbackProgress]);
 
   return (
     <div className="appShell">
@@ -807,6 +902,11 @@ export default function App() {
             onMiniChange={(active) => handleMiniChange('live-tv', active)}
             onExpandFromMini={() => handleExpandFromMini('live-tv')}
             forceInlineSignal={forceInlineSignal}
+            favoriteChannels={favoriteChannels}
+            onToggleFavoriteChannel={handleToggleFavoriteChannel}
+            playbackProgress={playbackProgress}
+            onSaveProgress={handleSaveProgress}
+            onClearProgress={handleClearProgress}
           />
         )}
 
@@ -869,6 +969,13 @@ export default function App() {
             onMiniChange={(active) => handleMiniChange('films', active)}
             onExpandFromMini={() => handleExpandFromMini('films')}
             forceInlineSignal={forceInlineSignal}
+            resumeSec={
+              isResumableProgress(playbackProgress[selectedFilm.id])
+                ? playbackProgress[selectedFilm.id].positionSec
+                : 0
+            }
+            onSaveProgress={handleSaveProgress}
+            onClearProgress={handleClearProgress}
           />
         )}
 
@@ -918,9 +1025,55 @@ export default function App() {
             onMiniChange={(active) => handleMiniChange('films', active)}
             onExpandFromMini={() => handleExpandFromMini('films')}
             forceInlineSignal={forceInlineSignal}
+            resumeSec={
+              isResumableProgress(playbackProgress[selectedFilm.id])
+                ? playbackProgress[selectedFilm.id].positionSec
+                : 0
+            }
+            onSaveProgress={handleSaveProgress}
+            onClearProgress={handleClearProgress}
           />
         ) : (
           <>
+            {continueWatchingFilms.length > 0 && (
+              <section className="continueStrip" aria-label="Weiterschauen">
+                <div className="continueStrip__head">
+                  <h2 className="continueStrip__title">▶ Weiterschauen</h2>
+                  <span className="continueStrip__count">{continueWatchingFilms.length}</span>
+                </div>
+                <div className="continueStrip__row">
+                  {continueWatchingFilms.map((film) => {
+                    const prog = playbackProgress[film.id];
+                    const pct = progressPercent(prog);
+                    return (
+                      <button
+                        key={film.id}
+                        type="button"
+                        className="continueCard"
+                        onClick={() => handleSelectFilm(film, true)}
+                      >
+                        <div className="continueCard__thumbWrap">
+                          <img
+                            src={film.thumbnail}
+                            alt={film.title}
+                            className="continueCard__thumb"
+                            loading="lazy"
+                          />
+                          <span className="continueCard__badge">
+                            Weiter ab {formatProgressTime(prog.positionSec)}
+                          </span>
+                          <span className="resumeBarTrack" aria-hidden="true">
+                            <span className="resumeBarFill" style={{ width: `${pct}%` }} />
+                          </span>
+                        </div>
+                        <span className="continueCard__title">{film.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             <section className="filterBar" aria-label="Filter und Sortierung">
               <div className="filterRow">
                 <div className="filterPills">
@@ -1057,6 +1210,7 @@ export default function App() {
                       feedback={feedbackMap[film.id]}
                       watched={watchedIds.includes(film.id)}
                       saved={watchlistIds.includes(film.id)}
+                      progress={playbackProgress[film.id]}
                       seriesCount={sGroup && sGroup.items.length >= 2 ? sGroup.items.length : undefined}
                       onSelect={(f) => handleSelectFilm(f, false)}
                       onToggleWatched={handleToggleWatched}
