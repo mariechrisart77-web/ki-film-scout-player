@@ -9,6 +9,7 @@ import {
   normalizeAlertText,
   getDmaxEpg,
   getLiveTvChannels,
+  getLiveTvEpg,
   scanLiveTvChannels,
   fetchExternalM3u,
 } from './liveTv.mjs';
@@ -861,6 +862,23 @@ app.get('/api/live-tv/dmax-epg', async (_req, res) => {
       matchedAlertsNow: [],
       fallbackUrl: 'https://tivify.tv/inicio',
       error: 'EPG konnte nicht geladen werden.',
+    });
+  }
+});
+
+app.get('/api/live-tv/epg', async (_req, res) => {
+  try {
+    const data = await getLiveTvEpg();
+    res.setHeader('Cache-Control', 'public, max-age=60');
+    res.json(data);
+  } catch (err) {
+    console.error('Failed to load Live-TV EPG:', err);
+    res.status(500).json({
+      ok: false,
+      updatedAt: new Date().toISOString(),
+      count: 0,
+      epg: {},
+      error: 'Live-Programm konnte nicht geladen werden.',
     });
   }
 });

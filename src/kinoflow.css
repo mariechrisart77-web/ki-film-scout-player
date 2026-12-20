@@ -1119,3 +1119,383 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* =====================================================================
+   iOS Input Height Fix (fixes giant ~220px boxes inside column flex!)
+   ===================================================================== */
+.singleChField .alertAddForm__input,
+.singleChForm input.alertAddForm__input,
+.m3uPanel input.alertAddForm__input,
+.remoteSearchInput,
+.sourceForm__input {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  max-height: 48px;
+  padding: 10px 14px;
+  font-size: 16px;
+  line-height: 1.25;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(11, 15, 26, 0.82);
+  color: var(--text);
+  box-sizing: border-box;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.alertAddForm .alertAddForm__input {
+  height: 44px;
+  min-height: 44px;
+  max-height: 48px;
+  padding: 10px 14px;
+  font-size: 16px;
+  line-height: 1.25;
+  border-radius: 12px;
+  box-sizing: border-box;
+}
+
+/* =====================================================================
+   Live-TV iOS TV-Guide Channel List, Categories, Sort & Live EPG
+   ===================================================================== */
+.tvGuideToolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.tvGuideTopRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tvGuideCountryChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.tvGuideSortBar {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 11px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.tvGuideSortBtn {
+  background: transparent;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.34rem 0.62rem;
+  border-radius: 9px;
+  white-space: nowrap;
+}
+
+.tvGuideSortBtn--active {
+  background: rgba(255, 107, 74, 0.22);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 107, 74, 0.45);
+}
+
+.tvGuideCatRow {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+.tvGuideCatRow::-webkit-scrollbar {
+  display: none;
+}
+
+.tvGuideCatChip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.38rem 0.72rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tvGuideCatChip--active {
+  background: linear-gradient(135deg, rgba(255, 107, 74, 0.26), rgba(255, 179, 71, 0.2));
+  border-color: rgba(255, 107, 74, 0.55);
+  color: #fff;
+}
+
+.tvGuideCatChip__cnt {
+  font-size: 0.7rem;
+  opacity: 0.72;
+}
+
+/* Single-column list on mobile & tablet (< 960px); 2 spacious columns on wide desktop */
+.tvGuideList {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.55rem;
+}
+
+@media (min-width: 960px) {
+  .tvGuideList {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
+  }
+}
+
+.tvGuideRow {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.62rem 0.68rem;
+  border-radius: 14px;
+  background: rgba(22, 28, 45, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  min-width: 0;
+}
+
+.tvGuideRow:hover {
+  background: rgba(30, 38, 60, 0.85);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.tvGuideRow--active {
+  background: linear-gradient(135deg, rgba(255, 68, 56, 0.16), rgba(255, 107, 74, 0.09));
+  border-color: rgba(255, 90, 74, 0.62);
+}
+
+.tvGuideRow--dim {
+  opacity: 0.55;
+}
+
+.tvGuideRow__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.72rem;
+  padding: 0;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.tvGuideRow__main:active {
+  transform: none;
+}
+
+.tvGuideRow__logoWrap {
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.tvGuideRow__logo {
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
+}
+
+.tvGuideRow__flag {
+  font-size: 1.2rem;
+}
+
+.tvGuideRow__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.tvGuideRow__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.45rem;
+  min-width: 0;
+}
+
+.tvGuideRow__name {
+  font-size: 15px;
+  font-weight: 600;
+  color: #ffffff;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+.tvGuideRow__cat {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(226, 232, 240, 0.78);
+  font-size: 0.69rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tvGuideRow__liveBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+  font-size: 0.68rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tvGuideRow__epg {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.tvGuideRow__epgTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.tvGuideRow__showTitle {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.tvGuideRow__showMeta {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: #fbbf24;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tvGuideRow__progressTrack {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  display: block;
+}
+
+.tvGuideRow__progressFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #FF6B4A, #FBBF24);
+}
+
+.tvGuideRow__next {
+  font-size: 0.71rem;
+  color: rgba(203, 213, 225, 0.62);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tvGuideRow__desc {
+  font-size: 0.79rem;
+  color: rgba(203, 213, 225, 0.72);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tvGuideRow__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  flex-shrink: 0;
+}
+
+.tvGuideRow__previewBtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: #BAE6FD;
+  font-size: 1.05rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.tvGuideRow__previewBtn:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.tvGuideRow__previewBtn--active {
+  background: linear-gradient(135deg, #38BDF8, #0EA5E9);
+  border-color: transparent;
+  color: #07101E;
+}
+
+.tvGuideRow__delBtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.34);
+  color: #fca5a5;
+  font-size: 0.9rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+@media (max-width: 520px) {
+  .tvGuideRow__epgTop {
+    flex-direction: column;
+    gap: 0.08rem;
+  }
+}

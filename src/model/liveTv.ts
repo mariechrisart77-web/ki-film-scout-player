@@ -65,6 +65,7 @@ export interface LiveChannel {
   name: string;
   country: ChannelCountry;
   category: string;
+  description?: string;
   logo: string;
   streamUrl: string;
   webUrl?: string;
@@ -85,6 +86,34 @@ export interface LiveScanResponse {
   cached?: boolean;
   scannedAt: string;
   channels: LiveChannel[];
+  error?: string;
+}
+
+export interface LiveChannelEpgNow {
+  title: string;
+  start: string;
+  stop: string;
+  remainingMin: number;
+  progressPct: number;
+  timeLabel: string;
+}
+
+export interface LiveChannelEpgNext {
+  title: string;
+  start: string;
+  timeLabel: string;
+}
+
+export interface LiveChannelEpgEntry {
+  now: LiveChannelEpgNow;
+  next: LiveChannelEpgNext | null;
+}
+
+export interface LiveTvEpgResponse {
+  ok: boolean;
+  updatedAt: string;
+  count?: number;
+  epg: Record<string, LiveChannelEpgEntry>;
   error?: string;
 }
 
