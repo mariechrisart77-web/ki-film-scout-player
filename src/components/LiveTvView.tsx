@@ -13,10 +13,10 @@ import {
 import {
   fetchLiveTvScan,
   fetchServerAlerts,
-  loadCachedScanResult,
   hasBeenNotified,
   hasLocalAlertsTouched,
   loadBrowserNotifyPref,
+  loadCachedScanResult,
   loadCustomM3uChannels,
   loadLocalAlerts,
   markAsNotified,
@@ -29,12 +29,71 @@ import {
 import HlsPlayer from './HlsPlayer';
 
 type CountryFilter = 'ALL' | ChannelCountry;
+type RemoteSubTab = 'channels' | 'dmax' | 'alerts' | 'm3u';
+type NowPlaying =
+  | { kind: 'channel'; channel: LiveChannel }
+  | { kind: 'episode'; episode: DmaxYoutubeEpisode };
+
+const LAST_CHANNEL_KEY = 'kfs_last_live_channel_id_v1';
 
 interface LiveTvViewProps {
   onStartZapping?: (mix?: 'all' | 'live-tv') => void;
 }
 
+function loadLastChannelId(): string | null {
+  try {
+    return localStorage.getItem(LAST_CHANNEL_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveLastChannelId(id: string): void {
+  try {
+    localStorage.setItem(LAST_CHANNEL_KEY, id);
+  } catch {
+    // ignore
+  }
+}
+
+function pickInitialChannel(
+  allChannels: LiveChannel[],
+  scanned: LiveScanResponse | null
+): LiveChannel | null {
+  if (!allChannels.length) return null;
+  const lastId = loadLastChannelId();
+  if (lastId) {
+    const found = allChannels.find((c) => c.id === lastId);
+    if (found) return found;
+  }
+  const reachableIds = new Set(
+    (scanned?.channels || []).filter((c) => c.reachable !== false).map((c) => c.id)
+  );
+  const pool =
+    reachableIds.size > 0
+      ? allChannels.filter((c) => reachableIds.has(c.id))
+      : allChannels;
+  const esPool = pool.filter((c) => c.country === 'ES');
+  const preferredNames = ['la 1', '24h', 'la 2', 'teledeporte', 'antena 3'];
+  for (const pref of preferredNames) {
+    const match = esPool.find((c) => c.name.toLowerCase().includes(pref));
+    if (match) return match;
+  }
+  return esPool[0] ?? pool[0] ?? allChannels[0];
+}
+
 export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
+  // Active sub-tab (ONLY ONE panel open at a time!)
+  const [subTab, setSubTab] = useState<RemoteSubTab>('channels');
+
+  // Top unified inline player state
+  const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
+  const [failedChannelIds, setFailedChannelIds] = useState<string[]>([]);
+  const [remoteToast, setRemoteToast] = useState<string | null>(null);
+  const autoSkipStreakRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
+  const didAutoSelectRef = useRef(false);
+
   // EPG state
   const [epg, setEpg] = useState<DmaxEpgResponse | null>(null);
   const [epgLoading, setEpgLoading] = useState(true);
@@ -50,24 +109,6 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
 
   // Browser notification state
   const [browserNotify, setBrowserNotify] = useState<boolean>(() => loadBrowserNotifyPref());
-
-  // Live Channel Scan state
-  const [scanResult, setScanResult] = useState<LiveScanResponse | null>(() =>
-    loadCachedScanResult()
-  );
-  const [scanBusy, setScanBusy] = useState(false);
-
-  const handleRunChannelScan = useCallback(async () => {
-    setScanBusy(true);
-    try {
-      const res = await fetchLiveTvScan(true);
-      if (res && res.ok) {
-        setScanResult(res);
-      }
-    } finally {
-      setScanBusy(false);
-    }
-  }, []);
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'unsupported'>(
     () =>
       typeof window !== 'undefined' && 'Notification' in window
@@ -75,8 +116,12 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
         : 'unsupported'
   );
 
-  // DMAX YouTube episode inline player
-  const [activeEpisode, setActiveEpisode] = useState<DmaxYoutubeEpisode | null>(null);
+  // Live Channel Scan state
+  const [scanResult, setScanResult] = useState<LiveScanResponse | null>(() =>
+    loadCachedScanResult()
+  );
+  const [scanBusy, setScanBusy] = useState(false);
+  const [reachableOnly, setReachableOnly] = useState(false);
 
   // Live-TV channels state
   const [channels, setChannels] = useState<LiveChannel[]>([]);
@@ -84,13 +129,11 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
   const [channelsError, setChannelsError] = useState<string | null>(null);
   const [countryFilter, setCountryFilter] = useState<CountryFilter>('ALL');
   const [channelSearch, setChannelSearch] = useState('');
-  const [activeChannel, setActiveChannel] = useState<LiveChannel | null>(null);
 
   // Custom M3U import state
   const [customChannels, setCustomChannels] = useState<LiveChannel[]>(() =>
     loadCustomM3uChannels()
   );
-  const [m3uOpen, setM3uOpen] = useState(false);
   const [m3uUrl, setM3uUrl] = useState('');
   const [m3uRaw, setM3uRaw] = useState('');
   const [m3uBusy, setM3uBusy] = useState(false);
@@ -98,8 +141,30 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
     null
   );
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const playerTopRef = useRef<HTMLDivElement | null>(null);
-  const ytPlayerRef = useRef<HTMLDivElement | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setRemoteToast(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setRemoteToast(null);
+    }, 3600);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scrollToTopSmooth = () => {
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const fireBrowserNotifications = useCallback((data: DmaxEpgResponse) => {
     if (
@@ -120,7 +185,7 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
           tag: dedupKey,
         });
       } catch {
-        // ignore notification errors on mobile browsers without SW notification support
+        // ignore notification errors on mobile browsers
       }
     }
   }, []);
@@ -163,11 +228,13 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
       if (cancelled) return;
       const local = loadLocalAlerts();
       if (serverData && Array.isArray(serverData.alerts)) {
-        // If user edited alerts locally and server restarted to defaults, re-sync local
         if (local && hasLocalAlertsTouched() && serverData.alerts.length === 7) {
           const sameIds =
             local.length === serverData.alerts.length &&
-            local.every((a, idx) => a.id === serverData.alerts[idx]?.id && a.enabled === serverData.alerts[idx]?.enabled);
+            local.every(
+              (a, idx) =>
+                a.id === serverData.alerts[idx]?.id && a.enabled === serverData.alerts[idx]?.enabled
+            );
           if (!sameIds) {
             const synced = await postAlertAction({ action: 'sync', alerts: local });
             if (!cancelled && synced) {
@@ -188,7 +255,7 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
     };
   }, []);
 
-  // Load EPG on mount and every 5 minutes
+  // Load EPG on mount & every 5 minutes
   useEffect(() => {
     fetchEpg(browserNotify);
     const interval = window.setInterval(() => {
@@ -197,7 +264,7 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
     return () => window.clearInterval(interval);
   }, [fetchEpg, browserNotify]);
 
-  // Load Live-TV channels
+  // Load Live-TV channels + background cached scan
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -226,6 +293,160 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
     };
   }, []);
 
+  const allChannels = useMemo(() => [...channels, ...customChannels], [channels, customChannels]);
+
+  // Auto-select initial working channel right away so the TV screen is immediately visible
+  useEffect(() => {
+    if (didAutoSelectRef.current || nowPlaying || allChannels.length === 0) return;
+    const initial = pickInitialChannel(allChannels, scanResult);
+    if (initial) {
+      didAutoSelectRef.current = true;
+      setNowPlaying({ kind: 'channel', channel: initial });
+    }
+  }, [allChannels, scanResult, nowPlaying]);
+
+  const reachableIdSet = useMemo(() => {
+    if (!scanResult?.channels?.length) return null;
+    return new Set(
+      scanResult.channels.filter((c) => c.reachable !== false).map((c) => c.id)
+    );
+  }, [scanResult]);
+
+  const counts = useMemo(
+    () => ({
+      ALL: allChannels.length,
+      ES: channels.filter((c) => c.country === 'ES').length,
+      DE: channels.filter((c) => c.country === 'DE').length,
+      CUSTOM: customChannels.length,
+    }),
+    [allChannels.length, channels, customChannels.length]
+  );
+
+  const filteredChannels = useMemo(() => {
+    const q = channelSearch.trim().toLowerCase();
+    return allChannels.filter((ch) => {
+      if (countryFilter !== 'ALL' && ch.country !== countryFilter) return false;
+      if (reachableOnly && reachableIdSet && ch.country !== 'CUSTOM' && !reachableIdSet.has(ch.id)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        ch.name.toLowerCase().includes(q) ||
+        ch.category.toLowerCase().includes(q) ||
+        ch.source.toLowerCase().includes(q)
+      );
+    });
+  }, [allChannels, countryFilter, channelSearch, reachableOnly, reachableIdSet]);
+
+  // Channel list used for ◀ Zurück / ▶ Nächster remote stepping
+  const remoteChannelPool = useMemo(() => {
+    const base = filteredChannels.length > 0 ? filteredChannels : allChannels;
+    return base;
+  }, [filteredChannels, allChannels]);
+
+  const handleSelectChannel = useCallback((ch: LiveChannel, shouldScroll = true) => {
+    autoSkipStreakRef.current = 0;
+    setNowPlaying({ kind: 'channel', channel: ch });
+    saveLastChannelId(ch.id);
+    if (shouldScroll) scrollToTopSmooth();
+  }, []);
+
+  const handleSelectEpisode = useCallback((ep: DmaxYoutubeEpisode, shouldScroll = true) => {
+    autoSkipStreakRef.current = 0;
+    setNowPlaying({ kind: 'episode', episode: ep });
+    if (shouldScroll) scrollToTopSmooth();
+  }, []);
+
+  const stepRemote = useCallback(
+    (direction: 1 | -1, skipFailed = true) => {
+      // If currently playing a DMAX episode, step through DMAX episodes
+      if (nowPlaying?.kind === 'episode') {
+        const idx = DMAX_YOUTUBE_EPISODES.findIndex((e) => e.id === nowPlaying.episode.id);
+        const nextIdx =
+          (idx + direction + DMAX_YOUTUBE_EPISODES.length) % DMAX_YOUTUBE_EPISODES.length;
+        handleSelectEpisode(DMAX_YOUTUBE_EPISODES[nextIdx], false);
+        return;
+      }
+
+      if (remoteChannelPool.length === 0) return;
+      const currentIdx =
+        nowPlaying?.kind === 'channel'
+          ? remoteChannelPool.findIndex((c) => c.id === nowPlaying.channel.id)
+          : -1;
+
+      const total = remoteChannelPool.length;
+      for (let step = 1; step <= total; step++) {
+        const candidateIdx =
+          currentIdx < 0
+            ? direction > 0
+              ? 0
+              : total - 1
+            : (currentIdx + direction * step + total) % total;
+        const candidate = remoteChannelPool[candidateIdx];
+        if (!skipFailed || !failedChannelIds.includes(candidate.id)) {
+          handleSelectChannel(candidate, false);
+          return;
+        }
+      }
+      // Fallback: if all were marked failed, reset failed list and pick next
+      setFailedChannelIds([]);
+      const fallbackIdx =
+        currentIdx < 0 ? 0 : (currentIdx + direction + total) % total;
+      handleSelectChannel(remoteChannelPool[fallbackIdx], false);
+    },
+    [nowPlaying, remoteChannelPool, failedChannelIds, handleSelectChannel, handleSelectEpisode]
+  );
+
+  const handleStreamFatalError = useCallback(
+    (channel: LiveChannel) => {
+      setFailedChannelIds((prev) => (prev.includes(channel.id) ? prev : [...prev, channel.id]));
+      if (autoSkipStreakRef.current < 4 && remoteChannelPool.length > 1) {
+        autoSkipStreakRef.current += 1;
+        showToast(`„${channel.name}“ reagiert nicht – schalte automatisch weiter…`);
+        const nextFailed = [...failedChannelIds, channel.id];
+        const currentIdx = remoteChannelPool.findIndex((c) => c.id === channel.id);
+        const total = remoteChannelPool.length;
+        for (let step = 1; step <= total; step++) {
+          const candidate = remoteChannelPool[(currentIdx + step + total) % total];
+          if (!nextFailed.includes(candidate.id)) {
+            setNowPlaying({ kind: 'channel', channel: candidate });
+            saveLastChannelId(candidate.id);
+            return;
+          }
+        }
+      } else {
+        showToast(`„${channel.name}“ gerade nicht erreichbar – tippe auf ▶ Nächster.`);
+      }
+    },
+    [remoteChannelPool, failedChannelIds, showToast]
+  );
+
+  const handleRunChannelScan = useCallback(async () => {
+    setScanBusy(true);
+    showToast('🔍 Sendersuchlauf läuft – prüfe erreichbare Live-Streams…');
+    try {
+      const res = await fetchLiveTvScan(true);
+      if (res && res.ok) {
+        setScanResult(res);
+        setReachableOnly(true);
+        setFailedChannelIds([]);
+        showToast(`✓ Suchlauf fertig: ${res.reachableCount} von ${res.scanned} Sendern erreichbar.`);
+        if (res.channels.length > 0 && nowPlaying?.kind === 'channel') {
+          const reachableIds = new Set(res.channels.map((c) => c.id));
+          if (!reachableIds.has(nowPlaying.channel.id)) {
+            const firstEs = res.channels.find((c) => c.country === 'ES') ?? res.channels[0];
+            handleSelectChannel(firstEs, false);
+          }
+        }
+      } else {
+        showToast('Suchlauf konnte nicht abgeschlossen werden.');
+      }
+    } finally {
+      setScanBusy(false);
+    }
+  }, [nowPlaying, handleSelectChannel, showToast]);
+
+  // Alert handlers
   const handleAddAlert = async (e: React.FormEvent) => {
     e.preventDefault();
     const kw = newKeyword.trim();
@@ -305,7 +526,7 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
     if (perm === 'granted') {
       setBrowserNotify(true);
       saveBrowserNotifyPref(true);
-      setAlertStatusMsg('Browser-Hinweise aktiviert (prüft alle 5 Minuten, solange die App offen ist).');
+      setAlertStatusMsg('Browser-Hinweise aktiviert (prüft alle 5 Min., solange die App offen ist).');
       if (epg?.ok) fireBrowserNotifications(epg);
     } else {
       setAlertStatusMsg('Browser-Benachrichtigungen wurden im Browser blockiert.');
@@ -335,6 +556,10 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
     setCustomChannels(merged);
     saveCustomM3uChannels(merged);
     setCountryFilter('CUSTOM');
+    setSubTab('channels');
+    if (parsed[0]) {
+      handleSelectChannel(parsed[0], true);
+    }
     setM3uFeedback({
       type: 'ok',
       text: `${added} Sender aus ${sourceLabel} importiert (gesamt ${merged.length} eigene Sender).`,
@@ -389,505 +614,582 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
   const handleClearCustomM3u = () => {
     setCustomChannels([]);
     saveCustomM3uChannels([]);
-    if (activeChannel?.country === 'CUSTOM') setActiveChannel(null);
+    if (nowPlaying?.kind === 'channel' && nowPlaying.channel.country === 'CUSTOM') {
+      const fallback = channels[0] ?? null;
+      setNowPlaying(fallback ? { kind: 'channel', channel: fallback } : null);
+    }
     setM3uFeedback({ type: 'ok', text: 'Eigene M3U-Liste geleert.' });
   };
 
-  const allChannels = useMemo(() => [...channels, ...customChannels], [channels, customChannels]);
+  const enabledAlertsCount = alerts.filter((a) => a.enabled).length;
+  const visibleUpcoming = showAllUpcoming
+    ? epg?.upcoming || []
+    : (epg?.upcoming || []).slice(0, 8);
 
-  const counts = useMemo(
-    () => ({
-      ALL: allChannels.length,
-      ES: channels.filter((c) => c.country === 'ES').length,
-      DE: channels.filter((c) => c.country === 'DE').length,
-      CUSTOM: customChannels.length,
-    }),
-    [allChannels.length, channels, customChannels.length]
-  );
+  const nowTitle =
+    nowPlaying?.kind === 'channel'
+      ? nowPlaying.channel.name
+      : nowPlaying?.kind === 'episode'
+      ? `${nowPlaying.episode.series}: ${nowPlaying.episode.title}`
+      : channelsLoading
+      ? 'Sender werden geladen…'
+      : 'Sender unten antippen';
 
-  const filteredChannels = useMemo(() => {
-    const q = channelSearch.trim().toLowerCase();
-    return allChannels.filter((ch) => {
-      if (countryFilter !== 'ALL' && ch.country !== countryFilter) return false;
-      if (!q) return true;
-      return (
-        ch.name.toLowerCase().includes(q) ||
-        ch.category.toLowerCase().includes(q) ||
-        ch.source.toLowerCase().includes(q)
-      );
-    });
-  }, [allChannels, countryFilter, channelSearch]);
-
-  const activeAlertsCount = alerts.filter((a) => a.enabled).length;
-  const upcomingToShow = showAllUpcoming
-    ? epg?.upcoming ?? []
-    : (epg?.upcoming ?? []).slice(0, 8);
-  const matchedUpcomingCount = (epg?.upcoming ?? []).filter((ev) => Boolean(ev.matchedAlert)).length;
-
-  const handleSelectChannel = (ch: LiveChannel) => {
-    setActiveChannel(ch);
-    window.setTimeout(() => {
-      playerTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 40);
-  };
-
-  const handleSelectEpisode = (ep: DmaxYoutubeEpisode) => {
-    setActiveEpisode(ep);
-    window.setTimeout(() => {
-      ytPlayerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }, 40);
-  };
+  const nowBadge =
+    nowPlaying?.kind === 'channel'
+      ? nowPlaying.channel.country === 'ES'
+        ? '🇪🇸 LIVE'
+        : nowPlaying.channel.country === 'DE'
+        ? '🇩🇪 LIVE'
+        : '📁 LIVE'
+      : nowPlaying?.kind === 'episode'
+      ? '🚓 DMAX'
+      : '📺 TV';
 
   return (
-    <div className="liveTvPage">
-      {/* 1. DMAX España Highlight + Live-EPG */}
-      <section className="dmaxHeroCard" aria-label="DMAX España Live & Programm">
-        <div className="dmaxHeroCard__top">
-          <div className="dmaxHeroCard__brand">
-            <span className="dmaxLogoBadge">DMAX</span>
-            <div>
-              <h1 className="dmaxHeroCard__title">DMAX España · Live &amp; Programm</h1>
-              <p className="dmaxHeroCard__sub">
-                Offizielles spanisches Free-TV ohne Login · 091, Seprona, Control de Fronteras &amp; Carreteras
-              </p>
+    <div className="remoteLivePage">
+      {/* 1. TOP INLINE 16:9 TV SCREEN — IMMEDIATELY VISIBLE WITHOUT SCROLLING */}
+      <section className="remotePlayerCard" aria-label="Live-TV Player">
+        <div className="remoteStage">
+          {nowPlaying?.kind === 'channel' ? (
+            <HlsPlayer
+              key={nowPlaying.channel.id}
+              channel={nowPlaying.channel}
+              compact
+              startupTimeoutMs={7000}
+              onPlaying={() => {
+                autoSkipStreakRef.current = 0;
+              }}
+              onFatalError={() => handleStreamFatalError(nowPlaying.channel)}
+            />
+          ) : nowPlaying?.kind === 'episode' ? (
+            <iframe
+              key={nowPlaying.episode.id}
+              src={`https://www.youtube-nocookie.com/embed/${nowPlaying.episode.youtubeId}?autoplay=1&rel=0&playsinline=1&modestbranding=1`}
+              title={nowPlaying.episode.title}
+              className="playerIframe"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              referrerPolicy="strict-origin-when-cross-origin"
+              allowFullScreen
+            />
+          ) : (
+            <div className="remoteStage__placeholder">
+              {channelsLoading ? '⏳ Live-TV wird gestartet…' : '📺 Tippe unten auf einen Sender'}
             </div>
-          </div>
-
-          <div className="dmaxHeroCard__ctas">
-            <a
-              href="https://dmax.marca.com/en-directo"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="primaryCta"
-            >
-              ▶ DMAX En Directo ↗
-            </a>
-            <a
-              href="https://dmax.marca.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="liveSecondaryBtn"
-            >
-              📚 DMAX Mediathek ↗
-            </a>
-            <button
-              type="button"
-              className="liveSecondaryBtn"
-              onClick={() => fetchEpg(browserNotify)}
-              disabled={epgLoading}
-              title="DMAX-Programm jetzt neu laden"
-            >
-              {epgLoading ? '⏳ EPG…' : '🔄 EPG'}
-            </button>
-          </div>
+          )}
         </div>
 
-        {/* Live Alert Banner if something matched right now or within 15 min */}
-        {epg?.matchedAlertsNow && epg.matchedAlertsNow.length > 0 && (
-          <div className="dmaxAlertBanner" role="status">
-            {epg.matchedAlertsNow.map((m) => (
-              <div key={`${m.alertId}-${m.start}`} className="dmaxAlertBanner__row">
-                <span className="dmaxAlertBanner__pill">
-                  {m.status === 'live' ? '🔴 JETZT LIVE' : '⏰ GLEICH LIVE'}
-                </span>
-                <strong>{m.title}</strong>
-                <span className="dmaxAlertBanner__time">
-                  {m.startLocal}–{m.endLocal} Uhr · Treffer: {m.keyword}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* EPG Now / Next */}
-        {epgLoading && !epg ? (
-          <div className="epgLoading">⏳ Lade aktuelles DMAX-Programm (Europe/Madrid)…</div>
-        ) : epg && epg.ok ? (
-          <div className="epgSection">
-            <div className="epgNowNextGrid">
-              <div className={`epgCard epgCard--now ${epg.current?.matchedAlert ? 'epgCard--matched' : ''}`}>
-                <div className="epgCard__labelRow">
-                  <span className="liveBadge">● JETZT LIVE</span>
-                  {epg.current && (
-                    <span className="epgCard__time">
-                      {epg.current.startLocal}–{epg.current.endLocal} Uhr ({epg.current.durationMin} Min.)
-                    </span>
-                  )}
-                </div>
-                {epg.current ? (
-                  <>
-                    <h2 className="epgCard__title">{epg.current.title}</h2>
-                    {epg.current.matchedAlert && (
-                      <span className="epgMatchBadge">🔔 Alert-Treffer: {epg.current.matchedAlert}</span>
-                    )}
-                    {epg.current.description && (
-                      <p className="epgCard__desc">{epg.current.description}</p>
-                    )}
-                  </>
-                ) : (
-                  <p className="epgCard__desc">Keine laufende Sendung im EPG gemeldet.</p>
-                )}
-              </div>
-
-              <div className={`epgCard ${epg.next?.matchedAlert ? 'epgCard--matched' : ''}`}>
-                <div className="epgCard__labelRow">
-                  <span className="epgNextBadge">DANACH</span>
-                  {epg.next && (
-                    <span className="epgCard__time">
-                      {epg.next.startLocal}–{epg.next.endLocal} Uhr ({epg.next.durationMin} Min.)
-                    </span>
-                  )}
-                </div>
-                {epg.next ? (
-                  <>
-                    <h2 className="epgCard__title">{epg.next.title}</h2>
-                    {epg.next.matchedAlert && (
-                      <span className="epgMatchBadge">🔔 Alert-Treffer: {epg.next.matchedAlert}</span>
-                    )}
-                    {epg.next.description && (
-                      <p className="epgCard__desc">{epg.next.description}</p>
-                    )}
-                  </>
-                ) : (
-                  <p className="epgCard__desc">Keine nächste Sendung verfügbar.</p>
-                )}
-              </div>
-            </div>
-
-            {upcomingToShow.length > 0 && (
-              <div className="epgUpcoming">
-                <div className="epgUpcoming__header">
-                  <span>
-                    Nächste Sendungen (Europe/Madrid)
-                    {matchedUpcomingCount > 0 ? ` · 🔔 ${matchedUpcomingCount} Treffer` : ''}
-                  </span>
-                  {(epg.upcoming?.length ?? 0) > 8 && (
-                    <button
-                      type="button"
-                      className="epgToggleBtn"
-                      onClick={() => setShowAllUpcoming((v) => !v)}
-                    >
-                      {showAllUpcoming
-                        ? 'Weniger anzeigen'
-                        : `Alle ${epg.upcoming.length} Sendungen anzeigen`}
-                    </button>
-                  )}
-                </div>
-                <div className="epgUpcoming__list">
-                  {upcomingToShow.map((ev) => (
-                    <div
-                      key={ev.id}
-                      className={`epgUpcoming__row ${ev.matchedAlert ? 'epgUpcoming__row--matched' : ''}`}
-                    >
-                      <span className="epgUpcoming__time">{ev.startDateLocal}</span>
-                      <span className="epgUpcoming__title">{ev.title}</span>
-                      {ev.matchedAlert && (
-                        <span className="epgMatchPill">🔔 {ev.matchedAlert}</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="epgFallback">
-            <span>⚠️ DMAX-EPG momentan nicht erreichbar.</span>
-            <a
-              href={epg?.fallbackUrl || 'https://dmax.marca.com/programacion'}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="liveSecondaryBtn"
-            >
-              Programm direkt bei DMAX öffnen ↗
-            </a>
-          </div>
-        )}
-      </section>
-
-      {/* 2. Programm-Benachrichtigungen (Alerts) */}
-      <section className="alertsPanel" aria-label="Programm-Benachrichtigungen">
-        <div className="alertsPanel__header">
-          <div>
-            <h2 className="sectionHeading">
-              🔔 Programm-Benachrichtigungen{' '}
-              <span className="sectionCount">
-                ({activeAlertsCount} von {alerts.length} aktiv)
-              </span>
-            </h2>
-            <p className="sectionSub">
-              Schalte einzelne Sendungen an/aus, nimm sie komplett raus oder füge neue Reihen hinzu.
-              Aktive Benachrichtigungen werden zusätzlich automatisch im Hintergrund für Chat-Hinweise geprüft.
-            </p>
-          </div>
-
-          <div className="alertsPanel__headerBtns">
-            <button
-              type="button"
-              className={`notifyToggleBtn ${browserNotify ? 'notifyToggleBtn--active' : ''}`}
-              onClick={handleToggleBrowserNotify}
-              disabled={notifyPermission === 'unsupported'}
-              title="Browser-Benachrichtigung bei Live-Start oder 15 Min. vorher"
-            >
-              {browserNotify ? '✅ Browser-Hinweise aktiv' : '🔔 Browser-Hinweise aktivieren'}
-            </button>
-            <button
-              type="button"
-              className="liveSecondaryBtn"
-              onClick={handleResetDefaultAlerts}
-              disabled={alertBusy}
-              title="Standard-Reihen für DMAX Fuerzas de Seguridad wiederherstellen"
-            >
-              ↺ Standard
-            </button>
-          </div>
-        </div>
-
-        {alertStatusMsg && <div className="alertsStatusMsg">{alertStatusMsg}</div>}
-
-        {alertsLoading ? (
-          <div className="epgLoading">⏳ Lade Benachrichtigungen…</div>
-        ) : alerts.length === 0 ? (
-          <div className="alertsEmpty">
-            Keine Sendungen in der Benachrichtigungsliste. Füge unten eine Sendung hinzu oder stelle die Standard-Reihen wieder her.
-          </div>
-        ) : (
-          <div className="alertsList">
-            {alerts.map((alert) => (
-              <div
-                key={alert.id}
-                className={`alertRow ${alert.enabled ? 'alertRow--on' : 'alertRow--off'}`}
-              >
-                <button
-                  type="button"
-                  className={`alertSwitch ${alert.enabled ? 'alertSwitch--on' : ''}`}
-                  role="switch"
-                  aria-checked={alert.enabled}
-                  onClick={() => handleToggleAlert(alert)}
-                  title={alert.enabled ? 'Benachrichtigung pausieren' : 'Benachrichtigung aktivieren'}
-                >
-                  <span className="alertSwitch__knob" />
-                </button>
-
-                <div className="alertRow__info">
-                  <span className="alertRow__keyword">{alert.keyword}</span>
-                  <span className="alertRow__channel">{alert.channel}</span>
-                </div>
-
-                <button
-                  type="button"
-                  className="alertRemoveBtn"
-                  onClick={() => handleRemoveAlert(alert)}
-                  aria-label={`${alert.keyword} aus Benachrichtigungen rausnehmen`}
-                >
-                  ✕ Rausnehmen
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <form className="alertAddForm" onSubmit={handleAddAlert}>
-          <input
-            type="text"
-            className="alertAddForm__input"
-            value={newKeyword}
-            onChange={(e) => setNewKeyword(e.target.value)}
-            placeholder="Neue Sendung hinzufügen (z. B. Guardia Civil, Alerta 091…)"
-            maxLength={80}
-            aria-label="Sendungsname für Benachrichtigung"
-          />
-          <select
-            className="alertAddForm__select"
-            value={newChannel}
-            onChange={(e) => setNewChannel(e.target.value as AlertChannel)}
-            aria-label="Sender auswählen"
+        {/* Crisp 1-line "Now Playing" bar */}
+        <div className="remoteNowBar">
+          <span
+            className={`remoteNowBar__badge ${
+              nowPlaying?.kind === 'episode' ? 'remoteNowBar__badge--dmax' : ''
+            }`}
           >
-            <option value="DMAX España">DMAX España</option>
-            <option value="Alle Sender">Alle Sender</option>
-          </select>
+            {nowBadge}
+          </span>
+          <span className="remoteNowBar__title" title={nowTitle}>
+            {nowTitle}
+          </span>
+          {onStartZapping && (
+            <button
+              type="button"
+              className="remoteNowBar__zapPill"
+              onClick={() => onStartZapping('live-tv')}
+              title="In den Zapping-Modus wechseln"
+            >
+              ⚡
+            </button>
+          )}
+        </div>
+
+        {remoteToast && (
+          <div className="remoteToast" role="status">
+            {remoteToast}
+          </div>
+        )}
+
+        {/* 2. SIMPLE THUMB-FRIENDLY TV REMOTE BAR */}
+        <div className="remoteControls" role="group" aria-label="Fernbedienung">
           <button
-            type="submit"
-            className="primaryCta"
-            disabled={alertBusy || !newKeyword.trim()}
+            type="button"
+            className="remoteBtn"
+            onClick={() => stepRemote(-1, true)}
+            disabled={remoteChannelPool.length === 0 && nowPlaying?.kind !== 'episode'}
           >
-            + Sendung hinzufügen
+            <span aria-hidden="true">◀</span>
+            <span>Zurück</span>
           </button>
-        </form>
-      </section>
 
-      {/* 3. Offizielle DMAX Fuerzas de Seguridad YouTube-Folgen */}
-      <section className="dmaxYtSection" aria-label="Offizielle DMAX Fuerzas de Seguridad Folgen">
-        <div className="sectionHeaderRow">
-          <div>
-            <h2 className="sectionHeading">🚓 Offizielle DMAX „Fuerzas de Seguridad“-Folgen</h2>
-            <p className="sectionSub">
-              Geprüfte offizielle DMAX-YouTube-Folgen (091, Control de Carreteras, Seprona &amp; Grenzschutz) – direkt hier abspielbar.
-            </p>
-          </div>
-        </div>
+          <button
+            type="button"
+            className="remoteBtn remoteBtn--primary"
+            onClick={() => stepRemote(1, true)}
+            disabled={remoteChannelPool.length === 0 && nowPlaying?.kind !== 'episode'}
+          >
+            <span>Nächster</span>
+            <span aria-hidden="true">▶</span>
+          </button>
 
-        <div ref={ytPlayerRef} />
-        {activeEpisode && (
-          <div className="dmaxYtPlayerCard">
-            <div className="dmaxYtPlayerCard__bar">
-              <div>
-                <span className="epgMatchBadge">{activeEpisode.series}</span>{' '}
-                <strong>{activeEpisode.title}</strong>
-              </div>
-              <button
-                type="button"
-                className="liveCloseBtn"
-                onClick={() => setActiveEpisode(null)}
-              >
-                ✕ Schließen
-              </button>
-            </div>
-            <div className="dmaxYtPlayerCard__frameWrap">
-              <iframe
-                src={`https://www.youtube-nocookie.com/embed/${activeEpisode.youtubeId}?autoplay=1&rel=0`}
-                title={activeEpisode.title}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                className="dmaxYtPlayerCard__iframe"
-              />
-            </div>
-          </div>
-        )}
-
-        <div className="dmaxYtGrid">
-          {DMAX_YOUTUBE_EPISODES.map((ep) => {
-            const isPlaying = activeEpisode?.id === ep.id;
-            return (
-              <button
-                key={ep.id}
-                type="button"
-                className={`dmaxYtCard ${isPlaying ? 'dmaxYtCard--active' : ''}`}
-                onClick={() => handleSelectEpisode(ep)}
-              >
-                <div className="dmaxYtCard__thumbWrap">
-                  <img
-                    src={`https://i.ytimg.com/vi/${ep.youtubeId}/hqdefault.jpg`}
-                    alt={ep.title}
-                    className="dmaxYtCard__thumb"
-                    loading="lazy"
-                  />
-                  <span className="dmaxYtCard__play">{isPlaying ? '▶ Läuft' : '▶ Abspielen'}</span>
-                  <span className="dmaxYtCard__lang">{ep.language}</span>
-                </div>
-                <div className="dmaxYtCard__body">
-                  <span className="dmaxYtCard__series">{ep.series}</span>
-                  <h3 className="dmaxYtCard__title">{ep.title}</h3>
-                  <p className="dmaxYtCard__note">{ep.note}</p>
-                </div>
-              </button>
-            );
-          })}
+          <button
+            type="button"
+            className={`remoteBtn remoteBtn--scan ${scanBusy ? 'remoteBtn--busy' : ''}`}
+            onClick={handleRunChannelScan}
+            disabled={scanBusy}
+            title="Prüft alle Sender auf erreichbare Live-Streams"
+          >
+            <span>{scanBusy ? '⏳' : '🔍'}</span>
+            <span>
+              {scanBusy
+                ? 'Prüfe…'
+                : scanResult
+                ? `Suchlauf (${scanResult.reachableCount})`
+                : 'Suchlauf'}
+            </span>
+          </button>
         </div>
       </section>
 
-      {/* 4. Freie Live-TV-Sender (ES + DE + Eigene M3U) */}
-      <section className="channelsSection" aria-label="Freie Live-TV-Sender">
-        <div ref={playerTopRef} />
-        {activeChannel && (
-          <HlsPlayer channel={activeChannel} onClose={() => setActiveChannel(null)} />
-        )}
+      {/* 3. CLEAN 4-PILL SUB-TAB BAR — ONLY ONE PANEL OPEN AT A TIME */}
+      <nav className="remoteSubTabs" aria-label="Live-TV Bereiche">
+        <button
+          type="button"
+          className={`remoteSubTab ${subTab === 'channels' ? 'remoteSubTab--active' : ''}`}
+          aria-pressed={subTab === 'channels'}
+          onClick={() => setSubTab('channels')}
+        >
+          📺 Sender ({counts.ALL})
+        </button>
+        <button
+          type="button"
+          className={`remoteSubTab ${subTab === 'dmax' ? 'remoteSubTab--active' : ''}`}
+          aria-pressed={subTab === 'dmax'}
+          onClick={() => setSubTab('dmax')}
+        >
+          🚓 DMAX &amp; Polizei
+          {epg?.matchedAlertsNow && epg.matchedAlertsNow.length > 0 && (
+            <span className="remoteSubTab__dot" aria-label="Live-Treffer" />
+          )}
+        </button>
+        <button
+          type="button"
+          className={`remoteSubTab ${subTab === 'alerts' ? 'remoteSubTab--active' : ''}`}
+          aria-pressed={subTab === 'alerts'}
+          onClick={() => setSubTab('alerts')}
+        >
+          🔔 Alerts ({enabledAlertsCount})
+        </button>
+        <button
+          type="button"
+          className={`remoteSubTab ${subTab === 'm3u' ? 'remoteSubTab--active' : ''}`}
+          aria-pressed={subTab === 'm3u'}
+          onClick={() => setSubTab('m3u')}
+        >
+          📁 M3U{counts.CUSTOM > 0 ? ` (${counts.CUSTOM})` : ''}
+        </button>
+      </nav>
 
-        <div className="sectionHeaderRow">
-          <div>
-            <h2 className="sectionHeading">📺 Freie Live-TV-Sender (Spanien &amp; Deutschland)</h2>
-            <p className="sectionSub">
-              Offizielle Free-to-Air-Streams (TDTChannels &amp; Free-TV/IPTV) direkt per HLS im Browser.
-            </p>
-          </div>
-          <div className="liveHeaderActions">
-            {onStartZapping && (
+      {/* PANEL A: SENDERLISTE (DEFAULT OPEN) */}
+      {subTab === 'channels' && (
+        <section className="remotePanel" aria-label="Senderliste">
+          <div className="remoteFilterBar">
+            <div className="chipRow">
               <button
                 type="button"
-                className="primaryCta"
-                onClick={() => onStartZapping('live-tv')}
+                className={`filterChip ${countryFilter === 'ALL' ? 'filterChip--active' : ''}`}
+                onClick={() => setCountryFilter('ALL')}
               >
-                ⚡ Sendersuchlauf starten
+                Alle ({counts.ALL})
               </button>
-            )}
-            <button
-              type="button"
-              className="zapScanBtn"
-              onClick={handleRunChannelScan}
-              disabled={scanBusy}
-            >
-              {scanBusy ? '⏳ Suchlauf läuft…' : '🔍 Sender prüfen'}
-            </button>
-            <button
-              type="button"
-              className={`liveSecondaryBtn ${m3uOpen ? 'liveSecondaryBtn--active' : ''}`}
-              onClick={() => setM3uOpen((v) => !v)}
-            >
-              📁 Eigene M3U {customChannels.length > 0 ? `(${customChannels.length})` : 'importieren'}
-            </button>
-          </div>
-        </div>
-
-        {(scanBusy || scanResult) && (
-          <div className="liveScanBanner" role="status">
-            {scanBusy ? (
-              <span>⏳ Sendersuchlauf läuft – prüfe freie ES/DE-Streams auf Erreichbarkeit…</span>
-            ) : scanResult ? (
-              <span>
-                ✅ Sendersuchlauf: <strong>{scanResult.reachableCount} von {scanResult.scanned}</strong> geprüften Sendern direkt erreichbar
-                {scanResult.counts ? ` (🇪🇸 ${scanResult.counts.ES} · 🇩🇪 ${scanResult.counts.DE})` : ''}
-                {onStartZapping && (
-                  <>
-                    {' · '}
-                    <button
-                      type="button"
-                      className="zapResetLink"
-                      onClick={() => onStartZapping('live-tv')}
-                    >
-                      Jetzt im Zapping durchschalten →
-                    </button>
-                  </>
-                )}
-              </span>
-            ) : null}
-          </div>
-        )}
-
-        {/* 5. Collapsible Custom M3U Import Panel */}
-        {m3uOpen && (
-          <div className="m3uPanel">
-            <div className="m3uPanel__head">
-              <div>
-                <h3 className="m3uPanel__title">📁 Eigene M3U / M3U8-Playlist importieren</h3>
-                <p className="m3uPanel__sub">
-                  Wird nur lokal in deinem Browser gespeichert (localStorage). Du kannst eine Playlist-URL laden, #EXTM3U-Text einfügen oder eine .m3u-Datei wählen.
-                </p>
-              </div>
-              {customChannels.length > 0 && (
+              <button
+                type="button"
+                className={`filterChip ${countryFilter === 'ES' ? 'filterChip--active' : ''}`}
+                onClick={() => setCountryFilter('ES')}
+              >
+                🇪🇸 ES ({counts.ES})
+              </button>
+              <button
+                type="button"
+                className={`filterChip ${countryFilter === 'DE' ? 'filterChip--active' : ''}`}
+                onClick={() => setCountryFilter('DE')}
+              >
+                🇩🇪 DE ({counts.DE})
+              </button>
+              {counts.CUSTOM > 0 && (
                 <button
                   type="button"
-                  className="alertRemoveBtn"
-                  onClick={handleClearCustomM3u}
+                  className={`filterChip ${countryFilter === 'CUSTOM' ? 'filterChip--active' : ''}`}
+                  onClick={() => setCountryFilter('CUSTOM')}
                 >
-                  🗑 Liste leeren ({customChannels.length})
+                  📁 Eigene ({counts.CUSTOM})
+                </button>
+              )}
+              {reachableIdSet && (
+                <button
+                  type="button"
+                  className={`filterChip ${reachableOnly ? 'filterChip--active' : ''}`}
+                  onClick={() => setReachableOnly((v) => !v)}
+                >
+                  ✓ Nur live ({scanResult?.reachableCount})
                 </button>
               )}
             </div>
 
-            {m3uFeedback && (
-              <div className={`m3uFeedback m3uFeedback--${m3uFeedback.type}`}>
-                {m3uFeedback.text}
+            <input
+              type="search"
+              value={channelSearch}
+              onChange={(e) => setChannelSearch(e.target.value)}
+              placeholder="Sender suchen (z. B. La 1, 24h, ARD, arte)…"
+              className="remoteSearchInput"
+              aria-label="Sender durchsuchen"
+            />
+          </div>
+
+          {channelsLoading ? (
+            <div className="epgLoading">⏳ Lade freie spanische &amp; deutsche Sender…</div>
+          ) : channelsError && filteredChannels.length === 0 ? (
+            <div className="epgFallback">⚠️ {channelsError}</div>
+          ) : filteredChannels.length === 0 ? (
+            <div className="alertsEmpty">
+              {countryFilter === 'CUSTOM'
+                ? 'Noch keine eigenen M3U-Sender. Tippe oben auf „📁 M3U“ zum Importieren.'
+                : 'Keine Sender für diese Auswahl gefunden.'}
+            </div>
+          ) : (
+            <div className="remoteChannelGrid">
+              {filteredChannels.map((ch) => {
+                const isSelected =
+                  nowPlaying?.kind === 'channel' && nowPlaying.channel.id === ch.id;
+                const isFailed = failedChannelIds.includes(ch.id);
+                const flag = ch.country === 'ES' ? '🇪🇸' : ch.country === 'DE' ? '🇩🇪' : '📁';
+                return (
+                  <button
+                    key={ch.id}
+                    type="button"
+                    className={`remoteChBtn ${isSelected ? 'remoteChBtn--active' : ''} ${
+                      isFailed ? 'remoteChBtn--dim' : ''
+                    }`}
+                    onClick={() => handleSelectChannel(ch, true)}
+                  >
+                    <span className="remoteChBtn__logoWrap">
+                      {ch.logo ? (
+                        <img
+                          src={ch.logo}
+                          alt=""
+                          className="remoteChBtn__logo"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <span className="remoteChBtn__flag">{flag}</span>
+                      )}
+                    </span>
+                    <span className="remoteChBtn__meta">
+                      <span className="remoteChBtn__name">{ch.name}</span>
+                      <span className="remoteChBtn__sub">
+                        {flag} {ch.category}
+                      </span>
+                    </span>
+                    <span className="remoteChBtn__play">{isSelected ? '●' : '▶'}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* PANEL B: DMAX & POLIZEI (INLINE EPISODES + COMPACT EPG) */}
+      {subTab === 'dmax' && (
+        <section className="remotePanel" aria-label="DMAX und Polizei-Folgen">
+          <div className="remotePanel__head">
+            <div>
+              <h2 className="remotePanel__title">🚓 DMAX Fuerzas de Seguridad</h2>
+              <p className="remotePanel__sub">
+                Tippe eine Folge an – sie läuft direkt oben im Player ohne Weiterleitung.
+              </p>
+            </div>
+          </div>
+
+          <div className="dmaxYtGrid">
+            {DMAX_YOUTUBE_EPISODES.map((ep) => {
+              const isSelected =
+                nowPlaying?.kind === 'episode' && nowPlaying.episode.id === ep.id;
+              return (
+                <button
+                  key={ep.id}
+                  type="button"
+                  className={`dmaxYtCard ${isSelected ? 'dmaxYtCard--active' : ''}`}
+                  onClick={() => handleSelectEpisode(ep, true)}
+                >
+                  <div className="dmaxYtCard__thumbWrap">
+                    <img
+                      src={`https://i.ytimg.com/vi/${ep.youtubeId}/hqdefault.jpg`}
+                      alt={ep.title}
+                      className="dmaxYtCard__thumb"
+                      loading="lazy"
+                    />
+                    <span className="dmaxYtCard__seriesBadge">{ep.series}</span>
+                    <span className="dmaxYtCard__lang">{ep.language}</span>
+                  </div>
+                  <div className="dmaxYtCard__body">
+                    <h3 className="dmaxYtCard__title">{ep.title}</h3>
+                    <p className="dmaxYtCard__note">{ep.note}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Compact DMAX Live EPG underneath */}
+          <div className="remoteEpgBox">
+            <div className="remoteEpgBox__head">
+              <div>
+                <h3 className="remoteEpgBox__title">📺 DMAX España · Programm heute</h3>
+                <span className="remoteEpgBox__tz">Zeiten in Europe/Madrid</span>
+              </div>
+              <button
+                type="button"
+                className="liveSecondaryBtn"
+                onClick={() => fetchEpg(false)}
+                disabled={epgLoading}
+              >
+                {epgLoading ? '⏳' : '🔄 EPG'}
+              </button>
+            </div>
+
+            {epg?.matchedAlertsNow && epg.matchedAlertsNow.length > 0 && (
+              <div className="epgAlertBanner" role="status">
+                {epg.matchedAlertsNow.map((m) => (
+                  <div key={`${m.keyword}-${m.start}`} className="epgAlertBanner__row">
+                    <span>
+                      {m.status === 'live' ? '🔴 JETZT LIVE' : '⏰ Gleich auf DMAX'}:{' '}
+                      <strong>{m.title}</strong> ({m.startLocal}–{m.endLocal} Uhr)
+                    </span>
+                    <span className="epgMatchPill">🔔 {m.keyword}</span>
+                  </div>
+                ))}
               </div>
             )}
 
+            {epgLoading && !epg ? (
+              <div className="epgLoading">⏳ Lade DMAX-Programm…</div>
+            ) : epg?.ok ? (
+              <>
+                <div className="epgNowNextGrid">
+                  {epg.current && (
+                    <div
+                      className={`epgCard epgCard--live ${
+                        epg.current.matchedAlert ? 'epgCard--matched' : ''
+                      }`}
+                    >
+                      <div className="epgCard__top">
+                        <span className="liveBadge">● JETZT LIVE</span>
+                        <span className="epgCard__time">
+                          {epg.current.startLocal}–{epg.current.endLocal} Uhr
+                        </span>
+                      </div>
+                      <h4 className="epgCard__title">{epg.current.title}</h4>
+                      {epg.current.matchedAlert && (
+                        <span className="epgMatchPill">🔔 {epg.current.matchedAlert}</span>
+                      )}
+                    </div>
+                  )}
+
+                  {epg.next && (
+                    <div
+                      className={`epgCard ${epg.next.matchedAlert ? 'epgCard--matched' : ''}`}
+                    >
+                      <div className="epgCard__top">
+                        <span className="epgNextBadge">DANACH</span>
+                        <span className="epgCard__time">
+                          {epg.next.startLocal}–{epg.next.endLocal} Uhr
+                        </span>
+                      </div>
+                      <h4 className="epgCard__title">{epg.next.title}</h4>
+                      {epg.next.matchedAlert && (
+                        <span className="epgMatchPill">🔔 {epg.next.matchedAlert}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {visibleUpcoming.length > 0 && (
+                  <div className="epgUpcoming">
+                    <div className="epgUpcoming__head">
+                      <span>Nächste Sendungen</span>
+                      {epg.upcoming.length > 8 && (
+                        <button
+                          type="button"
+                          className="epgToggleBtn"
+                          onClick={() => setShowAllUpcoming((v) => !v)}
+                        >
+                          {showAllUpcoming ? 'Weniger' : `Alle ${epg.upcoming.length} zeigen`}
+                        </button>
+                      )}
+                    </div>
+                    <div className="epgUpcoming__list">
+                      {visibleUpcoming.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className={`epgRow ${ev.matchedAlert ? 'epgRow--matched' : ''}`}
+                        >
+                          <span className="epgRow__time">{ev.startDateLocal}</span>
+                          <span className="epgRow__title">{ev.title}</span>
+                          {ev.matchedAlert && (
+                            <span className="epgMatchPill epgMatchPill--sm">
+                              🔔 {ev.matchedAlert}
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="epgFallback">
+                ⚠️ {epg?.error || 'Live-Programm gerade nicht erreichbar.'}
+              </div>
+            )}
+
+            <p className="remoteDmaxNote">
+              Hinweis: DMAX España sperrt direkte Video-Einbettung. Offizieller Livestream ohne Login im Browser:{' '}
+              <a
+                href="https://dmax.marca.com/en-directo"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                dmax.marca.com/en-directo ↗
+              </a>
+            </p>
+          </div>
+        </section>
+      )}
+
+      {/* PANEL C: PROGRAMM-BENACHRICHTIGUNGEN */}
+      {subTab === 'alerts' && (
+        <section className="remotePanel" aria-label="Programm-Benachrichtigungen">
+          <div className="alertsCard__head">
+            <div>
+              <h2 className="remotePanel__title">🔔 Programm-Benachrichtigungen</h2>
+              <p className="remotePanel__sub">
+                Meldet dir hier im Chat (und optional im Browser), sobald eine Wunsch-Sendung auf DMAX läuft.
+              </p>
+            </div>
+            <div className="alertsCard__headActions">
+              <button
+                type="button"
+                className={`liveSecondaryBtn ${browserNotify ? 'liveSecondaryBtn--active' : ''}`}
+                onClick={handleToggleBrowserNotify}
+                disabled={notifyPermission === 'unsupported'}
+              >
+                {browserNotify ? '🔔 Browser-Hinweis: AN' : '🔕 Browser-Hinweis: AUS'}
+              </button>
+              <button
+                type="button"
+                className="liveSecondaryBtn"
+                onClick={handleResetDefaultAlerts}
+                disabled={alertBusy}
+              >
+                ↺ Standard
+              </button>
+            </div>
+          </div>
+
+          <form className="alertAddForm" onSubmit={handleAddAlert}>
+            <input
+              type="text"
+              value={newKeyword}
+              onChange={(e) => setNewKeyword(e.target.value)}
+              placeholder="Sendung hinzufügen (z. B. Control de Fronteras, 091…)"
+              className="alertAddForm__input"
+              maxLength={80}
+              aria-label="Suchbegriff für Sendung"
+            />
+            <select
+              value={newChannel}
+              onChange={(e) => setNewChannel(e.target.value as AlertChannel)}
+              className="alertAddForm__select"
+              aria-label="Sender"
+            >
+              <option value="DMAX España">DMAX España</option>
+              <option value="Alle Sender">Alle Sender</option>
+            </select>
+            <button
+              type="submit"
+              className="primaryCta alertAddForm__btn"
+              disabled={alertBusy || !newKeyword.trim()}
+            >
+              + Hinzufügen
+            </button>
+          </form>
+
+          {alertStatusMsg && (
+            <div className="alertStatusMsg" role="status">
+              {alertStatusMsg}
+            </div>
+          )}
+
+          {alertsLoading && alerts.length === 0 ? (
+            <div className="epgLoading">⏳ Lade Benachrichtigungen…</div>
+          ) : alerts.length === 0 ? (
+            <div className="alertsEmpty">
+              Keine Sendungen aktiv. Füge oben eine hinzu oder tippe auf „↺ Standard“.
+            </div>
+          ) : (
+            <div className="alertsList">
+              {alerts.map((alert) => (
+                <div
+                  key={alert.id}
+                  className={`alertItem ${alert.enabled ? '' : 'alertItem--paused'}`}
+                >
+                  <label className="alertSwitch">
+                    <input
+                      type="checkbox"
+                      checked={alert.enabled}
+                      onChange={() => handleToggleAlert(alert)}
+                    />
+                    <span className="alertSwitch__track" aria-hidden="true" />
+                    <span className="alertItem__text">
+                      <strong>{alert.keyword}</strong>
+                      <span className="alertItem__chan">{alert.channel}</span>
+                    </span>
+                  </label>
+                  <button
+                    type="button"
+                    className="alertRemoveBtn"
+                    onClick={() => handleRemoveAlert(alert)}
+                    aria-label={`${alert.keyword} rausnehmen`}
+                  >
+                    ✕ Rausnehmen
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* PANEL D: EIGENE M3U PLAYLIST IMPORTIEREN */}
+      {subTab === 'm3u' && (
+        <section className="remotePanel" aria-label="Eigene M3U Playlist importieren">
+          <div className="remotePanel__head">
+            <div>
+              <h2 className="remotePanel__title">📁 Eigene M3U-Playlist importieren</h2>
+              <p className="remotePanel__sub">
+                Importierte Sender bleiben lokal auf deinem Gerät und erscheinen im Tab „📺 Sender“.
+              </p>
+            </div>
+          </div>
+
+          <div className="m3uPanel">
             <form className="m3uUrlForm" onSubmit={handleImportM3uUrl}>
               <input
                 type="url"
-                className="alertAddForm__input"
                 value={m3uUrl}
                 onChange={(e) => setM3uUrl(e.target.value)}
                 placeholder="https://…/playlist.m3u8"
-                aria-label="M3U Playlist URL"
+                className="alertAddForm__input"
               />
               <button
                 type="submit"
@@ -898,14 +1200,13 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
               </button>
             </form>
 
-            <div className="m3uRawRow">
+            <div className="m3uRawBlock">
               <textarea
-                className="m3uTextarea"
-                rows={3}
+                rows={4}
                 value={m3uRaw}
                 onChange={(e) => setM3uRaw(e.target.value)}
-                placeholder={'#EXTM3U\n#EXTINF:-1,Mein Sender\nhttps://beispiel.de/live/stream.m3u8'}
-                aria-label="Roher M3U Text"
+                placeholder={'Oder #EXTM3U-Text hier einfügen…\n#EXTINF:-1,Mein Sender\nhttps://…/stream.m3u8'}
+                className="m3uTextarea"
               />
               <div className="m3uRawActions">
                 <button
@@ -916,101 +1217,45 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
                 >
                   Text importieren
                 </button>
-                <label className="liveSecondaryBtn m3uFileLabel">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".m3u,.m3u8,.txt"
+                  onChange={handleM3uFileChange}
+                  style={{ display: 'none' }}
+                />
+                <button
+                  type="button"
+                  className="liveSecondaryBtn"
+                  onClick={() => fileInputRef.current?.click()}
+                >
                   📄 .m3u-Datei wählen
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".m3u,.m3u8,text/plain"
-                    onChange={handleM3uFileChange}
-                    className="srOnlyInput"
-                  />
-                </label>
+                </button>
+                {customChannels.length > 0 && (
+                  <button
+                    type="button"
+                    className="alertRemoveBtn"
+                    onClick={handleClearCustomM3u}
+                  >
+                    🗑 Eigene ({customChannels.length}) leeren
+                  </button>
+                )}
               </div>
             </div>
-          </div>
-        )}
 
-        <div className="channelControls">
-          <div className="filterPills" role="group" aria-label="Länderfilter">
-            {(
-              [
-                { id: 'ALL', label: `Alle (${counts.ALL})` },
-                { id: 'ES', label: `🇪🇸 Spanien (${counts.ES})` },
-                { id: 'DE', label: `🇩🇪 Deutschland (${counts.DE})` },
-                { id: 'CUSTOM', label: `📁 Eigene M3U (${counts.CUSTOM})` },
-              ] as { id: CountryFilter; label: string }[]
-            ).map((chip) => (
-              <button
-                key={chip.id}
-                type="button"
-                className={`filterPill ${countryFilter === chip.id ? 'filterPill--active' : ''}`}
-                onClick={() => setCountryFilter(chip.id)}
+            {m3uFeedback && (
+              <div
+                className={`m3uFeedback ${
+                  m3uFeedback.type === 'err' ? 'm3uFeedback--err' : 'm3uFeedback--ok'
+                }`}
+                role="status"
               >
-                {chip.label}
-              </button>
-            ))}
+                {m3uFeedback.text}
+              </div>
+            )}
           </div>
-
-          <div className="channelSearchBox">
-            <input
-              type="search"
-              className="channelSearchBox__input"
-              value={channelSearch}
-              onChange={(e) => setChannelSearch(e.target.value)}
-              placeholder="Sender suchen (z. B. La 1, 24h, ARD, ZDF, arte…)"
-              aria-label="Live-TV-Sender suchen"
-            />
-          </div>
-        </div>
-
-        {channelsLoading ? (
-          <div className="epgLoading">⏳ Lade spanische &amp; deutsche Free-TV-Sender…</div>
-        ) : channelsError && filteredChannels.length === 0 ? (
-          <div className="epgFallback">⚠️ {channelsError}</div>
-        ) : filteredChannels.length === 0 ? (
-          <div className="alertsEmpty">
-            {countryFilter === 'CUSTOM'
-              ? 'Noch keine eigenen M3U-Sender importiert. Klicke oben auf „📁 Eigene M3U importieren“.'
-              : 'Keine Sender für diese Suche gefunden.'}
-          </div>
-        ) : (
-          <div className="channelGrid">
-            {filteredChannels.map((ch) => {
-              const isSelected = activeChannel?.id === ch.id;
-              const flag = ch.country === 'ES' ? '🇪🇸' : ch.country === 'DE' ? '🇩🇪' : '📁';
-              return (
-                <button
-                  key={ch.id}
-                  type="button"
-                  className={`channelCard ${isSelected ? 'channelCard--active' : ''}`}
-                  onClick={() => handleSelectChannel(ch)}
-                >
-                  <div className="channelCard__logoWrap">
-                    {ch.logo ? (
-                      <img
-                        src={ch.logo}
-                        alt=""
-                        className="channelCard__logo"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <span className="channelCard__logoFallback">{flag}</span>
-                    )}
-                  </div>
-                  <div className="channelCard__meta">
-                    <span className="channelCard__name">{ch.name}</span>
-                    <span className="channelCard__cat">
-                      {flag} {ch.category}
-                    </span>
-                  </div>
-                  <span className="channelCard__play">{isSelected ? '●' : '▶'}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }

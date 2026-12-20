@@ -79,6 +79,7 @@ export default function FilmDetail({
       const params = new URLSearchParams({
         rel: '0',
         modestbranding: '1',
+        playsinline: '1',
         enablejsapi: '1',
       });
       if (origin) params.set('origin', origin);

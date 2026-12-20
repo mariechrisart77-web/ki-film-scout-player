@@ -120,6 +120,7 @@ function getFilmEmbedUrl(film: Film): string | null {
     const params = new URLSearchParams({
       rel: '0',
       modestbranding: '1',
+      playsinline: '1',
       autoplay: '1',
     });
     if (origin) params.set('origin', origin);
@@ -313,19 +314,7 @@ export default function ZappingView({
           episode: ep,
         });
       }
-      if (!skippedSet.has('dmax-live-direct')) {
-        const liveTitle = dmaxEpg?.current?.title
-          ? `Jetzt live: ${dmaxEpg.current.title} (${dmaxEpg.current.startLocal}–${dmaxEpg.current.endLocal})`
-          : 'DMAX España Livestream & Mediathek (091, Seprona, Control de Fronteras)';
-        dmaxItems.push({
-          kind: 'dmax-live',
-          id: 'dmax-live-direct',
-          badge: '🚓 DMAX Live',
-          title: 'DMAX España – En Directo',
-          subtitle: liveTitle,
-          score: 72,
-        });
-      }
+
     }
 
     // 3. Live-TV pool (prefer verified scan channels!)
@@ -570,36 +559,11 @@ export default function ZappingView({
   };
 
   const showScanButton = sourceMix === 'all' || sourceMix === 'live-tv';
-  const scanTimeLabel = scanData?.scannedAt
-    ? new Date(scanData.scannedAt).toLocaleTimeString('de-DE', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-    : null;
 
   return (
     <div className="zapView">
-      {/* Top Bar: Source Mix + Sendersuchlauf */}
-      <section className="zapToolbar" aria-label="Zapping-Einstellungen">
-        <div className="zapToolbar__top">
-          <div>
-            <h1 className="zapHeading">⚡ Zappen &amp; Sendersuchlauf</h1>
-            <p className="zapSub">
-              Durchzappen wie im Fernsehen: Tippe auf „Weiter“ oder „Uninteressant“ – tote Streams werden automatisch übersprungen.
-            </p>
-          </div>
-          {showScanButton && (
-            <button
-              type="button"
-              className="zapScanBtn"
-              onClick={() => runChannelScan(true)}
-              disabled={scanning}
-            >
-              {scanning ? '⏳ Suchlauf läuft…' : '🔍 Sendersuchlauf (Sender prüfen)'}
-            </button>
-          )}
-        </div>
-
+      {/* Compact Single-Row Mix Strip + Scan Pill so the video player sits right at the top */}
+      <section className="zapToolbar zapToolbar--compact" aria-label="Zapping-Einstellungen">
         <div className="zapMixRow" role="group" aria-label="Quellen-Mix">
           {SOURCE_MIX_OPTIONS.map((opt) => (
             <button
@@ -615,24 +579,25 @@ export default function ZappingView({
               {opt.label}
             </button>
           ))}
+          {showScanButton && (
+            <button
+              type="button"
+              className="zapScanBtn zapScanBtn--compact"
+              onClick={() => runChannelScan(true)}
+              disabled={scanning}
+              title="Live-Sender frisch auf Erreichbarkeit prüfen"
+            >
+              {scanning
+                ? '⏳ Prüfe…'
+                : scanData
+                ? `🔍 Suchlauf (${scanData.reachableCount})`
+                : '🔍 Suchlauf'}
+            </button>
+          )}
         </div>
-
-        <div className="zapMetaBar">
-          <span>
-            {queue.length} {queue.length === 1 ? 'Treffer' : 'Treffer'} bereit
-            {showScanButton && scanData && !scanning && (
-              <>
-                {' · '}
-                <strong className="zapScanStat">
-                  ✓ {scanData.reachableCount} von {scanData.scanned} Sendern erreichbar
-                </strong>
-                {scanTimeLabel ? ` (${scanTimeLabel})` : ''}
-              </>
-            )}
-            {scanning && ' · ⏳ Prüfe Live-Sender…'}
-          </span>
-
-          {skippedIds.length > 0 && (
+        {skippedIds.length > 0 && (
+          <div className="zapMetaBar zapMetaBar--compact">
+            <span>{queue.length} bereit</span>
             <button
               type="button"
               className="zapResetLink"
@@ -643,8 +608,8 @@ export default function ZappingView({
             >
               ↺ {skippedIds.length} übersprungene zurücksetzen
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
 
       {toast && (
@@ -786,7 +751,7 @@ export default function ZappingView({
             {currentItem.kind === 'dmax-yt' && (
               <iframe
                 key={currentItem.id}
-                src={`https://www.youtube-nocookie.com/embed/${currentItem.episode.youtubeId}?autoplay=1&rel=0`}
+                src={`https://www.youtube-nocookie.com/embed/${currentItem.episode.youtubeId}?autoplay=1&rel=0&playsinline=1&modestbranding=1`}
                 title={currentItem.title}
                 className="playerIframe"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"

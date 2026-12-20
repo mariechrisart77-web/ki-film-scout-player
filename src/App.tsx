@@ -602,7 +602,7 @@ export default function App() {
               aria-pressed={activeTab === 'films'}
               onClick={() => handleSwitchTab('films')}
             >
-              🎬 KI-Filme
+              🎬 Filme
             </button>
             <button
               type="button"
@@ -618,7 +618,7 @@ export default function App() {
               aria-pressed={activeTab === 'live-tv'}
               onClick={() => handleSwitchTab('live-tv')}
             >
-              📺 Live-TV &amp; DMAX
+              📺 Live-TV
             </button>
           </nav>
 
