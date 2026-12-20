@@ -2908,3 +2908,51 @@ body,
   color: #f8fafc;
   pointer-events: none;
 }
+
+/* ===== Landscape cinema mode + subtitle overlay ===== */
+.kfSubtitleOverlay {
+  position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+  max-width: 88%; z-index: 920; pointer-events: none; text-align: center;
+}
+.kfSubtitleOverlay span {
+  display: inline-block; background: rgba(6, 9, 16, 0.78); color: #fff;
+  padding: 4px 12px; border-radius: 10px; font-size: clamp(13px, 3.4vw, 18px);
+  line-height: 1.35; font-weight: 600; text-shadow: 0 1px 2px #000; white-space: pre-line;
+}
+.kfSubHint {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 925;
+  background: rgba(6, 9, 16, 0.8); color: #ddd; font-size: 12px; padding: 4px 10px;
+  border-radius: 999px; pointer-events: none; white-space: nowrap;
+}
+.kfCinemaPill { display: none; }
+body.kfCinemaOn { overflow: hidden; }
+body.kfCinemaOn :has(.kfPlayerWrap--cinema) {
+  transform: none !important; filter: none !important; backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important; contain: none !important; will-change: auto !important;
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .kfPlayerWrap--cinema {
+    position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100dvh !important;
+    z-index: 900 !important; background: #000 !important; margin: 0 !important; border-radius: 0 !important;
+    max-width: none !important; max-height: none !important;
+  }
+  .kfPlayerWrap--cinema .kfPlayerStage {
+    width: 100% !important; height: 100% !important; aspect-ratio: auto !important;
+    max-height: none !important; border-radius: 0 !important;
+  }
+  .kfPlayerWrap--cinema .kfSubtitleOverlay {
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); max-width: 88vw;
+  }
+  .kfPlayerWrap--cinema .kfSubtitleOverlay span { font-size: clamp(14px, 3.6vh, 22px); }
+  .kfPlayerWrap--cinema .kfCinemaPill {
+    display: flex; gap: 6px; position: absolute; z-index: 930;
+    top: calc(env(safe-area-inset-top, 0px) + 8px); right: calc(env(safe-area-inset-right, 0px) + 10px);
+    opacity: 0.5; transition: opacity .2s;
+  }
+  .kfPlayerWrap--cinema .kfCinemaPill:active,
+  .kfPlayerWrap--cinema .kfCinemaPill:focus-within { opacity: 1; }
+  .kfCinemaPill button {
+    background: rgba(6, 9, 16, 0.72); color: #fff; border: 1px solid rgba(255,255,255,.25);
+    border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600;
+  }
+}

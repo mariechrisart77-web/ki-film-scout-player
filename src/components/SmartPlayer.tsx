@@ -107,7 +107,34 @@ export default function SmartPlayer({
   const [behindLiveSec, setBehindLiveSec] = useState<number>(0);
 
   // Subtitles & Lernfeld
-  const [subLang, setSubLang] = useState<SubtitleLang>('off');
+  const [subLang, setSubLang] = useState<SubtitleLang>(() => {
+    try {
+      const v = window.localStorage.getItem('kf.subLang');
+      return v === 'es' || v === 'de' ? v : 'off';
+    } catch {
+      return 'off';
+    }
+  });
+  useEffect(() => {
+    try { window.localStorage.setItem('kf.subLang', subLang); } catch { /* ignore */ }
+  }, [subLang]);
+
+  // Mobile landscape cinema mode
+  const [isLandscape, setIsLandscape] = useState<boolean>(() =>
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(orientation: landscape) and (max-height: 540px)').matches),
+  );
+  const [cinemaDismissed, setCinemaDismissed] = useState<boolean>(false);
+  const [subHint, setSubHint] = useState<string | null>(null);
+  useEffect(() => {
+    const mq = window.matchMedia?.('(orientation: landscape) and (max-height: 540px)');
+    if (!mq) return;
+    const onChange = () => {
+      setIsLandscape(mq.matches);
+      if (!mq.matches) setCinemaDismissed(false);
+    };
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
   const [lernfeldOpen, setLernfeldOpen] = useState<boolean>(false);
   const [ytCues, setYtCues] = useState<CaptionCue[]>([]);
   const [ytCuesStatus, setYtCuesStatus] = useState<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
@@ -139,6 +166,13 @@ export default function SmartPlayer({
 
   // Draggable Mini-Player state
   const [isMini, setIsMini] = useState<boolean>(false);
+  const cinemaActive = isLandscape && !cinemaDismissed && !isMini && (kind === 'youtube' || kind === 'hls');
+  const cinemaRef = useRef<boolean>(false);
+  cinemaRef.current = cinemaActive;
+  useEffect(() => {
+    document.body.classList.toggle('kfCinemaOn', cinemaActive);
+    return () => document.body.classList.remove('kfCinemaOn');
+  }, [cinemaActive]);
   const [miniPos, setMiniPos] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{
     pointerId: number | null;
@@ -465,7 +499,8 @@ export default function SmartPlayer({
     const p = ytPlayerRef.current;
     if (p && ytReadyRef.current) {
       try {
-        if (subLang === 'off') {
+        if (subLang === 'off' || ytCuesStatus === 'ready') {
+          // own overlay renders the cues -> avoid doubled captions
           p.setOption?.('captions', 'track', {});
         } else {
           p.loadModule?.('captions');
@@ -475,7 +510,7 @@ export default function SmartPlayer({
         // ignore
       }
     }
-  }, [kind, subLang]);
+  }, [kind, subLang, ytCuesStatus]);
 
   // Fetch YouTube captions for Lernfeld when subLang is ES/DE
   useEffect(() => {
@@ -517,7 +552,7 @@ export default function SmartPlayer({
 
   // Sync YouTube cues every 250ms while Lernfeld is open
   useEffect(() => {
-    if (kind !== 'youtube' || ytCues.length === 0 || !lernfeldOpen) return;
+    if (kind !== 'youtube' || ytCues.length === 0 || subLang === 'off') return;
 
     const timer = window.setInterval(() => {
       const p = ytPlayerRef.current;
@@ -544,7 +579,7 @@ export default function SmartPlayer({
     }, 250);
 
     return () => window.clearInterval(timer);
-  }, [kind, ytCues, lernfeldOpen]);
+  }, [kind, ytCues, lernfeldOpen, subLang]);
 
   // =========================================================================
   // 2. HLS <video> LIFECYCLE
@@ -715,7 +750,7 @@ export default function SmartPlayer({
           track.mode = 'disabled';
         } else if ((subLang === 'es' && matchesEs) || (subLang === 'de' && matchesDe)) {
           matchedTrack = track;
-          track.mode = lernfeldOpen ? 'hidden' : 'showing';
+          track.mode = (lernfeldOpen || cinemaRef.current) ? 'hidden' : 'showing';
         } else {
           track.mode = 'disabled';
         }
@@ -724,7 +759,7 @@ export default function SmartPlayer({
       // If no language-matched track, fall back to first track if any exists
       if (!matchedTrack && subLang !== 'off' && tracks.length > 0) {
         matchedTrack = tracks[0];
-        matchedTrack.mode = lernfeldOpen ? 'hidden' : 'showing';
+        matchedTrack.mode = (lernfeldOpen || cinemaRef.current) ? 'hidden' : 'showing';
       }
 
       setHlsHasTextTrack(Boolean(matchedTrack));
@@ -763,7 +798,7 @@ export default function SmartPlayer({
         track.removeEventListener('cuechange', onCueChange);
       }
     };
-  }, [kind, subLang, lernfeldOpen, hlsStatus]);
+  }, [kind, subLang, lernfeldOpen, hlsStatus, cinemaActive]);
 
   // =========================================================================
   // 3. UNIFIED CONTROL HANDLERS
@@ -890,6 +925,18 @@ export default function SmartPlayer({
     }
   };
 
+  // Hint when a live channel carries no subtitle track
+  useEffect(() => {
+    if (kind !== 'hls' || subLang === 'off' || hlsStatus !== 'playing' || hlsHasTextTrack) return;
+    const t1 = window.setTimeout(() => setSubHint('Dieser Sender sendet keine Untertitel-Spur'), 1500);
+    const t2 = window.setTimeout(() => setSubHint(null), 4500);
+    return () => { window.clearTimeout(t1); window.clearTimeout(t2); setSubHint(null); };
+  }, [kind, subLang, hlsStatus, hlsHasTextTrack]);
+
+  const cycleSubLang = () => {
+    setSubLang((l) => (l === 'off' ? 'es' : l === 'es' ? 'de' : 'off'));
+  };
+
   const isBehindLive = kind === 'hls' && (behindLiveSec > 4.5 || playbackRate !== 1);
   const canControlPlayback = kind === 'youtube' || kind === 'hls';
 
@@ -920,7 +967,7 @@ export default function SmartPlayer({
       {/* Actual Player Container — NEVER unmounted when toggling mini mode! */}
       <div
         ref={miniWrapRef}
-        className={`kfPlayerWrap ${isMini ? 'kfPlayerWrap--mini' : ''}`}
+        className={`kfPlayerWrap ${isMini ? 'kfPlayerWrap--mini' : ''} ${cinemaActive ? 'kfPlayerWrap--cinema' : ''}`}
         style={miniStyle}
       >
         {isMini && (
@@ -957,6 +1004,21 @@ export default function SmartPlayer({
         )}
 
         <div className="kfPlayerStage">
+          {subLang !== 'off' && !isMini && (
+            (kind === 'youtube' && currentCue) || (kind === 'hls' && (cinemaActive || lernfeldOpen) && hlsCueText)
+          ) && (
+            <div className="kfSubtitleOverlay" aria-live="polite">
+              <span>{kind === 'youtube' ? currentCue : hlsCueText}</span>
+            </div>
+          )}
+          {subHint && <div className="kfSubHint" role="status">{subHint}</div>}
+          {cinemaActive && (
+            <div className="kfCinemaPill" role="toolbar" aria-label="Kino-Steuerung">
+              <button type="button" onClick={cycleSubLang}>UT: {subLang === 'off' ? 'Aus' : subLang.toUpperCase()}</button>
+              <button type="button" onClick={handleRewind5}>↺ -5s</button>
+              <button type="button" onClick={() => setCinemaDismissed(true)} title="Zur Liste">✕ Liste</button>
+            </div>
+          )}
           {kind === 'youtube' && (
             <div ref={ytHostRef} className="kfPlayerStage__ytHost" />
           )}
