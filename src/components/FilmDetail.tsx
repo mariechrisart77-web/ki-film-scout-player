@@ -8,6 +8,7 @@ import {
 } from '../model/film';
 import type { SeriesGroup } from '../lib/filmUtils';
 import Thumb from './Thumb';
+import SmartPlayer from './SmartPlayer';
 
 interface FilmDetailProps {
   film: Film;
@@ -29,6 +30,10 @@ interface FilmDetailProps {
   onToggleWatchlist: (filmId: string) => void;
   onToggleAutoplay: () => void;
   onNextFilm: (autoStart?: boolean) => void;
+  hiddenForMini?: boolean;
+  onMiniChange?: (active: boolean) => void;
+  onExpandFromMini?: () => void;
+  forceInlineSignal?: number;
 }
 
 export default function FilmDetail({
@@ -51,6 +56,10 @@ export default function FilmDetail({
   onToggleWatchlist,
   onToggleAutoplay,
   onNextFilm,
+  hiddenForMini = false,
+  onMiniChange,
+  onExpandFromMini,
+  forceInlineSignal = 0,
 }: FilmDetailProps) {
   const existing = feedbackMap[film.id];
   const [selectedRating, setSelectedRating] = useState<FeedbackRating | null>(
@@ -62,7 +71,7 @@ export default function FilmDetail({
     null
   );
   const [autoNextCountdown, setAutoNextCountdown] = useState<number | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null); void iframeRef;
 
   useEffect(() => {
     const prev = feedbackMap[film.id];
@@ -144,7 +153,7 @@ export default function FilmDetail({
     return () => window.clearTimeout(timer);
   }, [autoNextCountdown, autoplay, nextFilm, onNextFilm]);
 
-  const handleIframeLoad = () => {
+  const handleIframeLoad = () => { void handleIframeLoad;
     if (film.platform !== 'youtube' || !iframeRef.current?.contentWindow) return;
     try {
       iframeRef.current.contentWindow.postMessage(
@@ -232,7 +241,7 @@ export default function FilmDetail({
   }
 
   return (
-    <div className="detailPage">
+    <div className={`detailPage ${hiddenForMini ? 'kfTabHiddenForMini' : ''}`}>
       <div className="detailPage__topBar">
         <button type="button" className="backBtn" onClick={onBack}>
           ← Alle Filme
@@ -267,18 +276,32 @@ export default function FilmDetail({
 
       <div className="detailLayout">
         <div className="detailMain">
-          <div className="playerStage">
-            {embedUrl ? (
-              <iframe
-                ref={iframeRef}
+          <div className="playerStage playerStage--smart">
+            {film.embeddable && film.platform === 'youtube' && film.videoId ? (
+              <SmartPlayer
                 key={`${film.id}-${autoStartPlayback ? 'auto' : 'manual'}`}
-                src={embedUrl}
+                kind="youtube"
+                youtubeId={film.videoId}
                 title={film.title}
-                className="playerIframe"
-                onLoad={handleIframeLoad}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                referrerPolicy="strict-origin-when-cross-origin"
-                allowFullScreen
+                autoplay={autoStartPlayback}
+                onEnded={() => {
+                  if (autoplay && nextFilm) {
+                    setAutoNextCountdown(5);
+                  }
+                }}
+                onMiniChange={onMiniChange}
+                onExpandFromMini={onExpandFromMini}
+                forceInlineSignal={forceInlineSignal}
+              />
+            ) : embedUrl ? (
+              <SmartPlayer
+                key={`${film.id}-iframe`}
+                kind="iframe"
+                embedUrl={embedUrl}
+                title={film.title}
+                onMiniChange={onMiniChange}
+                onExpandFromMini={onExpandFromMini}
+                forceInlineSignal={forceInlineSignal}
               />
             ) : (
               <div className="nonEmbeddable">

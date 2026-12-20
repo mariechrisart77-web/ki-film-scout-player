@@ -73,10 +73,18 @@ export interface FeedbackEntry {
   notionSynced?: boolean;
 }
 
+export interface CustomSource {
+  id: string;
+  name: string;
+  url: string;
+  note?: string;
+}
+
 export interface UserStateResponse {
   watchedIds: string[];
   watchlistIds: string[];
   skippedIds?: string[];
+  sources?: CustomSource[];
   pinConfigured: boolean;
   pinScope: PinScope;
   updatedAt: string;

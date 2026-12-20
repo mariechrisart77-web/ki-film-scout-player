@@ -18,7 +18,7 @@ import {
   loadCustomM3uChannels,
 } from '../lib/liveTvStore';
 import { extractSeriesInfo } from '../lib/filmUtils';
-import HlsPlayer from './HlsPlayer';
+import SmartPlayer from './SmartPlayer';
 import Thumb from './Thumb';
 
 export type ZapSourceMix = 'all' | 'films' | 'live-tv' | 'dmax';
@@ -37,6 +37,10 @@ interface ZappingViewProps {
   onSkipItem: (itemId: string) => void;
   onResetSkipped: () => void;
   onOpenFilmDetail?: (film: Film) => void;
+  hiddenForMini?: boolean;
+  onMiniChange?: (active: boolean) => void;
+  onExpandFromMini?: () => void;
+  forceInlineSignal?: number;
 }
 
 type ZapItem =
@@ -149,6 +153,10 @@ export default function ZappingView({
   onSkipItem,
   onResetSkipped,
   onOpenFilmDetail,
+  hiddenForMini = false,
+  onMiniChange,
+  onExpandFromMini,
+  forceInlineSignal = 0,
 }: ZappingViewProps) {
   const [sourceMix, setSourceMix] = useState<ZapSourceMix>(initialMix);
   const [scanData, setScanData] = useState<LiveScanResponse | null>(() => loadCachedScanResult());
@@ -561,7 +569,7 @@ export default function ZappingView({
   const showScanButton = sourceMix === 'all' || sourceMix === 'live-tv';
 
   return (
-    <div className="zapView">
+    <div className={`zapView ${hiddenForMini ? 'kfTabHiddenForMini' : ''}`}>
       {/* Compact Single-Row Mix Strip + Scan Pill so the video player sits right at the top */}
       <section className="zapToolbar zapToolbar--compact" aria-label="Zapping-Einstellungen">
         <div className="zapMixRow" role="group" aria-label="Quellen-Mix">
@@ -710,19 +718,33 @@ export default function ZappingView({
           </div>
 
           {/* Inline Player Stage */}
-          <div className="zapStage">
+          <div className="zapStage zapStage--smart">
             {currentItem.kind === 'film' && (() => {
+              if (currentItem.film.embeddable && currentItem.film.platform === 'youtube' && currentItem.film.videoId) {
+                return (
+                  <SmartPlayer
+                    key={currentItem.id}
+                    kind="youtube"
+                    youtubeId={currentItem.film.videoId}
+                    title={currentItem.title}
+                    autoplay
+                    onMiniChange={onMiniChange}
+                    onExpandFromMini={onExpandFromMini}
+                    forceInlineSignal={forceInlineSignal}
+                  />
+                );
+              }
               const url = getFilmEmbedUrl(currentItem.film);
               if (url) {
                 return (
-                  <iframe
+                  <SmartPlayer
                     key={currentItem.id}
-                    src={url}
+                    kind="iframe"
+                    embedUrl={url}
                     title={currentItem.title}
-                    className="playerIframe"
-                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                    referrerPolicy="strict-origin-when-cross-origin"
-                    allowFullScreen
+                    onMiniChange={onMiniChange}
+                    onExpandFromMini={onExpandFromMini}
+                    forceInlineSignal={forceInlineSignal}
                   />
                 );
               }
@@ -749,13 +771,15 @@ export default function ZappingView({
             })()}
 
             {currentItem.kind === 'dmax-yt' && (
-              <iframe
+              <SmartPlayer
                 key={currentItem.id}
-                src={`https://www.youtube-nocookie.com/embed/${currentItem.episode.youtubeId}?autoplay=1&rel=0&playsinline=1&modestbranding=1`}
+                kind="youtube"
+                youtubeId={currentItem.episode.youtubeId}
                 title={currentItem.title}
-                className="playerIframe"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                allowFullScreen
+                autoplay
+                onMiniChange={onMiniChange}
+                onExpandFromMini={onExpandFromMini}
+                forceInlineSignal={forceInlineSignal}
               />
             )}
 
@@ -794,12 +818,16 @@ export default function ZappingView({
             )}
 
             {currentItem.kind === 'live-tv' && (
-              <HlsPlayer
+              <SmartPlayer
                 key={currentItem.channel.id}
+                kind="hls"
                 channel={currentItem.channel}
-                compact
+                title={currentItem.title}
                 startupTimeoutMs={6000}
                 onFatalError={() => handleLiveStreamFatalError(currentItem.channel)}
+                onMiniChange={onMiniChange}
+                onExpandFromMini={onExpandFromMini}
+                forceInlineSignal={forceInlineSignal}
               />
             )}
           </div>

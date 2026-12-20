@@ -1,0 +1,810 @@
+/* ============================================================================
+   KinoFlow — Native iPhone Dark Glassmorphism Theme & Components
+   ============================================================================ */
+
+/* Slim iOS Glass Header with Safe-Area Top */
+.topHeader {
+  background: rgba(11, 15, 26, 0.74) !important;
+  backdrop-filter: blur(24px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09) !important;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.brandIconImg {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  box-shadow: 0 4px 14px rgba(255, 107, 74, 0.25);
+  flex-shrink: 0;
+}
+
+.adultHeaderBtn {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0.36rem 0.68rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.adultHeaderBtn--active {
+  background: rgba(255, 107, 74, 0.22);
+  border-color: rgba(255, 107, 74, 0.55);
+  color: #FFD1C5;
+}
+
+.topTabBtn--active {
+  background: linear-gradient(135deg, rgba(255, 107, 74, 0.26), rgba(255, 179, 71, 0.18)) !important;
+  border-color: rgba(255, 107, 74, 0.5) !important;
+  color: #fff !important;
+}
+
+/* iOS Glass Cards */
+.filmCard,
+.remotePlayerCard,
+.zapCard,
+.filterBar,
+.detailInfoCard,
+.feedbackCard,
+.upNextCard,
+.sourceCard,
+.sourceForm,
+.customSourceItem {
+  background: rgba(22, 27, 42, 0.72);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 18px;
+}
+
+/* Smart Stage Override so Control Bar + Lernfeld sit cleanly below 16:9 video */
+.playerStage--smart,
+.remoteStage--smart,
+.zapStage--smart {
+  aspect-ratio: auto !important;
+  height: auto !important;
+  overflow: visible !important;
+  background: transparent !important;
+}
+
+.kfMiniHost {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.kfPlayerWrap {
+  width: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+}
+
+.kfPlayerStage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  overflow: hidden;
+}
+
+.kfPlayerStage__ytHost,
+.kfPlayerStage__ytHost iframe,
+.kfPlayerStage__video,
+.kfPlayerStage__iframe {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  border: 0;
+  display: block;
+}
+
+.kfPlayerStage__video {
+  object-fit: contain;
+  background: #000;
+}
+
+/* ============================================================================
+   Freely Draggable Floating Mini-Player (PiP)
+   ============================================================================ */
+.kfPlayerWrap--mini {
+  position: fixed !important;
+  z-index: 1000 !important;
+  width: 320px;
+  max-width: calc(100vw - 16px);
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(14, 18, 30, 0.94);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 107, 74, 0.25);
+  overflow: hidden;
+  visibility: visible !important;
+  pointer-events: auto !important;
+}
+
+.kfMiniBar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.42rem 0.5rem;
+  background: rgba(22, 27, 42, 0.92);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.kfMiniBar:active {
+  cursor: grabbing;
+}
+
+.kfMiniBar__grip {
+  color: var(--text-subtle);
+  font-size: 0.85rem;
+  letter-spacing: -1px;
+  flex-shrink: 0;
+}
+
+.kfMiniBar__title {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kfMiniBar__btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 0.78rem;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.kfMiniBar__btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.kfMiniBar__btn--close:hover {
+  background: rgba(239, 68, 68, 0.45);
+}
+
+.kfMiniPlaceholder {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border-radius: 16px;
+  background: rgba(22, 27, 42, 0.72);
+  border: 1px dashed rgba(255, 107, 74, 0.45);
+  color: var(--text-muted);
+  font-size: 0.86rem;
+}
+
+.kfMiniPlaceholder__info {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.kfMiniPlaceholder__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+  flex-shrink: 0;
+}
+
+.kfMiniPlaceholder__btn {
+  background: rgba(255, 107, 74, 0.2);
+  border: 1px solid rgba(255, 107, 74, 0.45);
+  color: #fff;
+  padding: 0.42rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+/* Keep mini-player alive while hiding its owning tab when user switches tabs */
+.kfTabHiddenForMini {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 0 !important;
+  height: 0 !important;
+  overflow: visible !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  z-index: 999;
+}
+
+.kfTabHiddenForMini .kfMiniPlaceholder,
+.kfTabHiddenForMini .kfControlBar,
+.kfTabHiddenForMini .kfLernfeld {
+  display: none !important;
+}
+
+/* ============================================================================
+   Unified iOS Media Control Bar (Rewind -5s, Speed, Live Pill, Subtitles, PiP)
+   ============================================================================ */
+.kfControlBar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+  padding: 0.62rem 0.72rem;
+  border-radius: 16px;
+  background: rgba(22, 27, 42, 0.76);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.kfControlBar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.kfControlBar__row--subs {
+  padding-top: 0.42rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  justify-content: space-between;
+}
+
+.kfCtrlBtn {
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 0.4rem 0.76rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.kfCtrlBtn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.kfCtrlBtn--rewind {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.32);
+  color: #E0F2FE;
+}
+
+.kfCtrlBtn--pip {
+  background: rgba(255, 107, 74, 0.16);
+  border-color: rgba(255, 107, 74, 0.38);
+  color: #FFE4DC;
+}
+
+.kfCtrlBtn--active {
+  background: rgba(255, 179, 71, 0.2);
+  border-color: rgba(255, 179, 71, 0.5);
+  color: #FEF3C7;
+}
+
+.kfSpeedGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.kfSpeedSelectWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.26rem 0.55rem 0.26rem 0.7rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  font-size: 0.78rem;
+}
+
+.kfSpeedLabel {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.kfSpeedSelect {
+  background: transparent;
+  border: none;
+  color: #fff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0.1rem 0.2rem;
+}
+
+.kfSpeedSelect option {
+  background: #141928;
+  color: #fff;
+}
+
+.kfSpeedNote {
+  font-size: 0.72rem;
+  color: var(--amber);
+}
+
+.kfLivePill {
+  border-radius: 999px;
+  padding: 0.38rem 0.72rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.kfLivePill--live {
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.42);
+  color: #6EE7B7;
+  cursor: default;
+}
+
+.kfLivePill--behind {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(245, 158, 11, 0.55);
+  color: #FDE68A;
+  cursor: pointer;
+}
+
+.kfPipGroup {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+}
+
+.kfSubPills {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.26rem;
+}
+
+.kfSubPills__label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-right: 0.18rem;
+}
+
+.kfSubPill {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-muted);
+  border-radius: 999px;
+  padding: 0.3rem 0.62rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.kfSubPill--active {
+  background: linear-gradient(135deg, #FF6B4A, #FFB347);
+  border-color: transparent;
+  color: #0B0F1A;
+}
+
+/* ============================================================================
+   Portrait Learning Panel ("Lernfeld")
+   ============================================================================ */
+.kfLernfeld {
+  border-radius: 18px;
+  background: rgba(14, 19, 34, 0.88);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+}
+
+.kfLernfeld__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.kfLernfeld__badgeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.kfLernfeld__badge {
+  background: linear-gradient(135deg, #38BDF8, #0EA5E9);
+  color: #07101E;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  letter-spacing: 0.04em;
+}
+
+.kfLernfeld__title {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.kfLernfeld__quick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+}
+
+.kfQuickBtn {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  border-radius: 8px;
+  padding: 0.26rem 0.52rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.kfQuickBtn--active {
+  background: rgba(255, 107, 74, 0.28);
+  border-color: rgba(255, 107, 74, 0.6);
+  color: #fff;
+}
+
+.kfLernfeld__body {
+  min-height: 3.2rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.kfLernfeld__lines {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.kfLernfeld__line {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.kfLernfeld__line--current {
+  font-size: 1.12rem;
+  font-weight: 600;
+  color: #FFFFFF;
+}
+
+.kfLernfeld__line--muted {
+  font-size: 0.86rem;
+  color: rgba(235, 240, 250, 0.45);
+}
+
+.kfLernfeld__hint {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* ============================================================================
+   Quellen View (Spanish Classics + User Custom Shortcuts)
+   ============================================================================ */
+.sourcesView {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 1080px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.sourcesSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.sourcesSection__head {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.sourcesSection__title {
+  font-size: 1.18rem;
+  font-weight: 700;
+}
+
+.sourcesSection__sub {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.sourcesGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 0.85rem;
+}
+
+.sourceCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 1.05rem;
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+}
+
+.sourceCard:hover {
+  transform: translateY(-2px);
+  border-color: rgba(255, 107, 74, 0.45);
+  background: rgba(30, 37, 58, 0.86);
+}
+
+.sourceCard__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.sourceCard__icon {
+  font-size: 1.45rem;
+}
+
+.sourceCard__badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #BAE6FD;
+}
+
+.sourceCard__title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.sourceCard__desc {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  flex: 1;
+}
+
+.sourceCard__cta {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent-warm);
+  margin-top: 0.2rem;
+}
+
+.sourceForm {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.sourceForm__row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.sourceForm__row--bottom {
+  grid-template-columns: 1fr auto;
+}
+
+.sourceForm__input {
+  width: 100%;
+  padding: 0.68rem 0.85rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(11, 15, 26, 0.65);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.sourceForm__input::placeholder {
+  color: var(--text-subtle);
+}
+
+.sourceForm__submit {
+  background: linear-gradient(135deg, #FF6B4A, #FFB347);
+  color: #0B0F1A;
+  font-weight: 700;
+  font-size: 0.86rem;
+  padding: 0.68rem 1.15rem;
+  border-radius: 12px;
+  white-space: nowrap;
+}
+
+.sourceForm__error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: #FCA5A5;
+}
+
+.sourcesEmpty {
+  padding: 1.1rem;
+  border-radius: 16px;
+  background: rgba(22, 27, 42, 0.5);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  text-align: center;
+}
+
+.customSourcesList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.customSourceItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.78rem 0.95rem;
+}
+
+.customSourceItem__link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.customSourceItem__name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #fff;
+}
+
+.customSourceItem__url {
+  font-size: 0.76rem;
+  color: var(--cyan);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.customSourceItem__note {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.customSourceItem__del {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.28);
+  color: #FCA5A5;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+   Native iOS Bottom Tab Bar (Mobile)
+   ============================================================================ */
+.iosTabBar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  /* Hide top tab switcher on mobile — Bottom Tab Bar takes over like native iOS! */
+  .topTabSwitcher {
+    display: none !important;
+  }
+
+  .topHeader__inner {
+    padding: 0.5rem 0.75rem !important;
+    gap: 0.45rem !important;
+  }
+
+  .brandSub {
+    display: none !important;
+  }
+
+  .exportBtn {
+    display: none !important;
+  }
+
+  .mainContent {
+    padding-bottom: calc(5.4rem + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .iosTabBar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 900;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    align-items: center;
+    padding: 0.42rem 0.35rem calc(0.45rem + env(safe-area-inset-bottom, 0px));
+    background: rgba(14, 18, 30, 0.82);
+    backdrop-filter: blur(26px) saturate(190%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .iosTabBar__item {
+    background: transparent;
+    border: none;
+    color: rgba(235, 240, 250, 0.55);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.18rem;
+    padding: 0.25rem 0.2rem;
+    border-radius: 12px;
+  }
+
+  .iosTabBar__item--active {
+    color: #FF825C;
+  }
+
+  .iosTabBar__icon {
+    display: grid;
+    place-items: center;
+  }
+
+  .iosTabBar__label {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  /* Mobile Mini-Player width (~216px) */
+  .kfPlayerWrap--mini {
+    width: 216px;
+  }
+
+  .sourceForm__row,
+  .sourceForm__row--bottom {
+    grid-template-columns: 1fr;
+  }
+
+  .kfPipGroup {
+    margin-left: 0;
+  }
+}

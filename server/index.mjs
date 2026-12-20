@@ -66,11 +66,36 @@ function uniqueStrings(arr) {
   );
 }
 
+
+function sanitizeSources(arr) {
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of arr) {
+    if (!item || typeof item !== 'object') continue;
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 80) : '';
+    const url = typeof item.url === 'string' ? item.url.trim().slice(0, 500) : '';
+    if (!name || !url) continue;
+    if (!/^(https?:\/\/|tg:\/\/)/i.test(url)) continue;
+    const id =
+      typeof item.id === 'string' && item.id.trim()
+        ? item.id.trim().slice(0, 64)
+        : 'src-' + crypto.createHash('sha1').update(url).digest('hex').slice(0, 10);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const note = typeof item.note === 'string' ? item.note.trim().slice(0, 160) : '';
+    out.push({ id, name, url, ...(note ? { note } : {}) });
+    if (out.length >= 60) break;
+  }
+  return out;
+}
+
 function defaultUserState() {
   return {
     watchedIds: [],
     watchlistIds: [],
     skippedIds: [],
+    sources: [],
     alerts: createDefaultAlerts(),
     pinScope: 'off',
     pinSalt: '',
@@ -87,6 +112,7 @@ async function loadUserState() {
     base.watchedIds = uniqueStrings(raw.watchedIds);
     base.watchlistIds = uniqueStrings(raw.watchlistIds);
     base.skippedIds = uniqueStrings(raw.skippedIds);
+    base.sources = sanitizeSources(raw.sources);
     base.pinScope = ALLOWED_PIN_SCOPES.has(raw.pinScope) ? raw.pinScope : 'off';
     base.pinSalt = typeof raw.pinSalt === 'string' ? raw.pinSalt : '';
     base.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash : '';
@@ -184,6 +210,7 @@ function serializePublicState(state) {
     watchedIds: state.watchedIds,
     watchlistIds: state.watchlistIds,
     skippedIds: state.skippedIds || [],
+    sources: Array.isArray(state.sources) ? state.sources : [],
     pinConfigured: pinCfg.configured,
     pinScope: pinCfg.scope,
     updatedAt: state.updatedAt,
@@ -892,6 +919,169 @@ app.post('/api/live-tv/fetch-m3u', async (req, res) => {
   }
 });
 
+
+app.post('/api/state/sources', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const state = await loadUserState();
+    let nextSources = Array.isArray(state.sources) ? [...state.sources] : [];
+
+    if (Array.isArray(body.sources)) {
+      nextSources = sanitizeSources(body.sources);
+    } else if (body.add && typeof body.add === 'object') {
+      const added = sanitizeSources([body.add]);
+      if (added.length === 0) {
+        return res.status(400).json({ ok: false, error: 'Name und gültige URL (http/https/tg) erforderlich.' });
+      }
+      nextSources = sanitizeSources([added[0], ...nextSources.filter((s) => s.id !== added[0].id)]);
+    } else if (typeof body.removeId === 'string' && body.removeId.trim()) {
+      const rid = body.removeId.trim();
+      nextSources = nextSources.filter((s) => s.id !== rid);
+    } else {
+      return res.status(400).json({ ok: false, error: 'sources, add oder removeId erforderlich.' });
+    }
+
+    state.sources = nextSources;
+    await saveUserState(state);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, sources: state.sources, updatedAt: state.updatedAt });
+  } catch (err) {
+    console.error('Failed to update sources:', err);
+    return res.status(500).json({ ok: false, error: 'Quellen konnten nicht gespeichert werden.' });
+  }
+});
+
+// Lightweight YouTube captions proxy with 30-min in-memory cache
+const CAPTIONS_CACHE = new Map();
+const CAPTIONS_TTL_MS = 30 * 60 * 1000;
+const YT_ID_REGEX = /^[a-zA-Z0-9_-]{6,20}$/;
+
+function decodeXmlEntities(str) {
+  return String(str || '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&#x27;/g, "'")
+    .replace(/\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseJson3Captions(data) {
+  if (!data || !Array.isArray(data.events)) return [];
+  const cues = [];
+  for (const ev of data.events) {
+    if (!ev || !Array.isArray(ev.segs)) continue;
+    const text = decodeXmlEntities(ev.segs.map((s) => s?.utf8 || '').join(''));
+    if (!text) continue;
+    const start = Math.max(0, Number(ev.tStartMs || 0) / 1000);
+    const dur = Math.max(0.4, Number(ev.dDurationMs || 2500) / 1000);
+    cues.push({ start: Number(start.toFixed(2)), end: Number((start + dur).toFixed(2)), text });
+  }
+  return cues;
+}
+
+async function fetchYoutubeCaptions(videoId, lang) {
+  const cacheKey = `${videoId}:${lang}`;
+  const cached = CAPTIONS_CACHE.get(cacheKey);
+  if (cached && Date.now() - cached.at < CAPTIONS_TTL_MS) {
+    return cached.result;
+  }
+
+  const headers = {
+    'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    'Accept-Language': lang === 'es' ? 'es-ES,es;q=0.9,en;q=0.5' : 'de-DE,de;q=0.9,en;q=0.5',
+  };
+
+  let cues = [];
+  const directUrls = [
+    `https://www.youtube.com/api/timedtext?v=${encodeURIComponent(videoId)}&lang=${encodeURIComponent(lang)}&fmt=json3`,
+    `https://www.youtube.com/api/timedtext?v=${encodeURIComponent(videoId)}&lang=${encodeURIComponent(lang)}&kind=asr&fmt=json3`,
+  ];
+
+  for (const url of directUrls) {
+    try {
+      const r = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
+      if (r.ok) {
+        const text = await r.text();
+        if (text && text.trim().startsWith('{')) {
+          const parsed = parseJson3Captions(JSON.parse(text));
+          if (parsed.length > 0) {
+            cues = parsed;
+            break;
+          }
+        }
+      }
+    } catch {
+      // try next source
+    }
+  }
+
+  // Fallback: inspect watch page captionTracks for signed timedtext baseUrl
+  if (cues.length === 0) {
+    try {
+      const watchRes = await fetch(`https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`, {
+        headers,
+        signal: AbortSignal.timeout(4500),
+      });
+      if (watchRes.ok) {
+        const html = await watchRes.text();
+        const match = html.match(/"captionTracks":(\[.*?\])/);
+        if (match) {
+          const tracks = JSON.parse(match[1]);
+          if (Array.isArray(tracks) && tracks.length > 0) {
+            const exact = tracks.find((t) => typeof t?.languageCode === 'string' && t.languageCode.toLowerCase().startsWith(lang));
+            const chosen = exact || tracks[0];
+            if (chosen?.baseUrl) {
+              let trackUrl = chosen.baseUrl.replace(/\\u0026/g, '&');
+              if (!exact && chosen.isTranslatable) {
+                trackUrl += `&tlang=${encodeURIComponent(lang)}`;
+              }
+              trackUrl += '&fmt=json3';
+              const trRes = await fetch(trackUrl, { headers, signal: AbortSignal.timeout(4000) });
+              if (trRes.ok) {
+                const trText = await trRes.text();
+                if (trText && trText.trim().startsWith('{')) {
+                  cues = parseJson3Captions(JSON.parse(trText));
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // graceful fallback
+    }
+  }
+
+  const result = { ok: true, videoId, lang, available: cues.length > 0, cues };
+  if (CAPTIONS_CACHE.size >= 200) {
+    const firstKey = CAPTIONS_CACHE.keys().next().value;
+    if (firstKey) CAPTIONS_CACHE.delete(firstKey);
+  }
+  CAPTIONS_CACHE.set(cacheKey, { at: Date.now(), result });
+  return result;
+}
+
+app.get('/api/captions', async (req, res) => {
+  const v = typeof req.query.v === 'string' ? req.query.v.trim() : '';
+  const langRaw = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : 'es';
+  const lang = langRaw === 'de' ? 'de' : 'es';
+
+  if (!YT_ID_REGEX.test(v)) {
+    return res.status(400).json({ ok: false, available: false, cues: [], error: 'Ungültige YouTube-Video-ID.' });
+  }
+  try {
+    const data = await fetchYoutubeCaptions(v, lang);
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    return res.json(data);
+  } catch {
+    return res.json({ ok: true, videoId: v, lang, available: false, cues: [] });
+  }
+});
+
 app.get('/sw.js', (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.sendFile(path.join(DIST_DIR, 'sw.js'));
@@ -911,5 +1101,5 @@ app.get('*', (_req, res) => {
 
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, '0.0.0.0', () => {
-  console.log(`KI-Film-Scout Player running on http://0.0.0.0:${port}`);
+  console.log(`KinoFlow running on http://0.0.0.0:${port}`);
 });

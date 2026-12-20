@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import './App.css';
-import type { FeedbackEntry, Film, PinScope, SortOption } from './model/film';
+import './kinoflow.css';
+import type { CustomSource, FeedbackEntry, Film, PinScope, SortOption } from './model/film';
 import {
   loadLocalFeedback,
   saveLocalFeedbackEntry,
@@ -27,6 +28,10 @@ import {
   syncSkippedToggle,
   syncSkippedBulkAdd,
   syncSkippedReset,
+  loadLocalSources,
+  saveLocalSources,
+  syncAddSource,
+  syncRemoveSource,
 } from './lib/userStateStore';
 import {
   buildSeriesMap,
@@ -39,8 +44,10 @@ import FilmDetail from './components/FilmDetail';
 import PinModal from './components/PinModal';
 import LiveTvView from './components/LiveTvView';
 import ZappingView, { type ZapSourceMix } from './components/ZappingView';
+import SourcesView from './components/SourcesView';
 
-type TopTab = 'films' | 'zappen' | 'live-tv';
+type TopTab = 'films' | 'zappen' | 'live-tv' | 'sources';
+type MiniOwnerTab = 'films' | 'zappen' | 'live-tv' | null;
 type AudioFilter = 'all' | 'DE' | 'ES' | 'EN_ONLY';
 type AdultMode = 'off' | 'all' | 'only';
 
@@ -75,6 +82,7 @@ const AUDIO_FILTERS: { id: AudioFilter; label: string }[] = [
 function readTabFromHash(): TopTab {
   if (window.location.hash === '#live-tv') return 'live-tv';
   if (window.location.hash === '#zappen') return 'zappen';
+  if (window.location.hash === '#quellen') return 'sources';
   return 'films';
 }
 
@@ -121,6 +129,9 @@ export default function App() {
   const [watchedIds, setWatchedIds] = useState<string[]>(() => loadWatchedIds());
   const [watchlistIds, setWatchlistIds] = useState<string[]>(() => loadLocalWatchlistIds());
   const [skippedIds, setSkippedIds] = useState<string[]>(() => loadLocalSkippedIds());
+  const [sources, setSources] = useState<CustomSource[]>(() => loadLocalSources());
+  const [miniOwnerTab, setMiniOwnerTab] = useState<MiniOwnerTab>(null);
+  const [forceInlineSignal, setForceInlineSignal] = useState(0); void setForceInlineSignal;
   const [zapInitialMix, setZapInitialMix] = useState<ZapSourceMix>('all');
   const [notionConfigured, setNotionConfigured] = useState(false);
 
@@ -211,6 +222,17 @@ export default function App() {
       setSkippedIds(mergedSkipped);
       if (localOnlySkipped.length > 0) {
         syncSkippedBulkAdd(localOnlySkipped);
+      }
+
+      const serverSources = Array.isArray(serverState.sources) ? serverState.sources : [];
+      const localSources = loadLocalSources();
+      if (serverSources.length > 0) {
+        const serverIds = new Set(serverSources.map((s) => s.id));
+        const mergedSources = saveLocalSources([
+          ...serverSources,
+          ...localSources.filter((s) => !serverIds.has(s.id)),
+        ]);
+        setSources(mergedSources);
       }
     });
   }, [fetchFilms]);
@@ -532,21 +554,65 @@ export default function App() {
     [nextFilm, handleSelectFilm]
   );
 
+
+  const handleAddSource = useCallback(async (src: { name: string; url: string; note?: string }) => {
+    const tempId = 'src-' + Date.now().toString(36);
+    const optimistic: CustomSource = { id: tempId, name: src.name, url: src.url, note: src.note };
+    setSources((prev) => saveLocalSources([optimistic, ...prev]));
+    const serverList = await syncAddSource(src);
+    if (serverList) {
+      setSources(saveLocalSources(serverList));
+    }
+  }, []);
+
+  const handleRemoveSource = useCallback(async (id: string) => {
+    setSources((prev) => saveLocalSources(prev.filter((s) => s.id !== id)));
+    const serverList = await syncRemoveSource(id);
+    if (serverList) {
+      setSources(saveLocalSources(serverList));
+    }
+  }, []);
+
+  const handleMiniChange = useCallback((owner: Exclude<MiniOwnerTab, null>, active: boolean) => {
+    setMiniOwnerTab((prev) => {
+      if (active) return owner;
+      return prev === owner ? null : prev;
+    });
+  }, []);
+
+  const handleExpandFromMini = useCallback((owner: Exclude<MiniOwnerTab, null>) => {
+    setMiniOwnerTab(null);
+    setActiveTab(owner);
+    if (owner === 'live-tv') {
+      window.history.replaceState(null, '', '#live-tv');
+    } else if (owner === 'zappen') {
+      window.history.replaceState(null, '', '#zappen');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
   const handleSwitchTab = useCallback((tab: TopTab) => {
     setActiveTab(tab);
     if (tab === 'live-tv') {
-      setSelectedFilmId(null);
+      if (miniOwnerTab !== 'films') setSelectedFilmId(null);
       window.history.replaceState(null, '', '#live-tv');
     } else if (tab === 'zappen') {
-      setSelectedFilmId(null);
+      if (miniOwnerTab !== 'films') setSelectedFilmId(null);
       window.history.replaceState(null, '', '#zappen');
+    } else if (tab === 'sources') {
+      if (miniOwnerTab !== 'films') setSelectedFilmId(null);
+      window.history.replaceState(null, '', '#quellen');
     } else {
-      if (window.location.hash === '#live-tv' || window.location.hash === '#zappen') {
+      if (
+        window.location.hash === '#live-tv' ||
+        window.location.hash === '#zappen' ||
+        window.location.hash === '#quellen'
+      ) {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+  }, [miniOwnerTab]);
 
   const handleStartZapping = useCallback(
     (mix: ZapSourceMix = 'all') => {
@@ -587,11 +653,11 @@ export default function App() {
     <div className="appShell">
       <header className="topHeader">
         <div className="topHeader__inner">
-          <button type="button" className="brandBtn" onClick={() => { setActiveTab('films'); handleBack(); }}>
-            <span className="brandMark" aria-hidden="true">▶</span>
+          <button type="button" className="brandBtn" onClick={() => { setActiveTab('films'); if (miniOwnerTab !== 'films') handleBack(); }}>
+            <img src="/icons/favicon.svg?v=2" alt="" className="brandIconImg" width="34" height="34" />
             <span className="brandText">
-              KI-Film-Scout
-              <span className="brandSub">Kuratierte KI-Filme &amp; Serien</span>
+              KinoFlow
+              <span className="brandSub">Filme · Zappen · Live-TV</span>
             </span>
           </button>
 
@@ -619,6 +685,14 @@ export default function App() {
               onClick={() => handleSwitchTab('live-tv')}
             >
               📺 Live-TV
+            </button>
+            <button
+              type="button"
+              className={`topTabBtn ${activeTab === 'sources' ? 'topTabBtn--active' : ''}`}
+              aria-pressed={activeTab === 'sources'}
+              onClick={() => handleSwitchTab('sources')}
+            >
+              🔗 Quellen
             </button>
           </nav>
 
@@ -680,6 +754,15 @@ export default function App() {
 
             <button
               type="button"
+              className={`adultHeaderBtn ${adultMode !== 'off' ? 'adultHeaderBtn--active' : ''}`}
+              onClick={() => changeAdultMode(adultMode === 'off' ? 'all' : 'off')}
+              title={adultMode === 'off' ? '18+-Bereich einblenden' : '18+-Bereich ausblenden'}
+            >
+              🔞{adultMode !== 'off' ? ' An' : ''}
+            </button>
+
+            <button
+              type="button"
               className={`pinHeaderBtn ${pinConfigured ? 'pinHeaderBtn--active' : ''}`}
               onClick={() => setPinSettingsOpen(true)}
               title="PIN-Schutz & Handy-App (PWA)"
@@ -717,9 +800,17 @@ export default function App() {
           </div>
         )}
 
-        {activeTab === 'live-tv' ? (
-          <LiveTvView onStartZapping={handleStartZapping} />
-        ) : activeTab === 'zappen' ? (
+        {(activeTab === 'live-tv' || miniOwnerTab === 'live-tv') && (
+          <LiveTvView
+            onStartZapping={handleStartZapping}
+            hiddenForMini={activeTab !== 'live-tv'}
+            onMiniChange={(active) => handleMiniChange('live-tv', active)}
+            onExpandFromMini={() => handleExpandFromMini('live-tv')}
+            forceInlineSignal={forceInlineSignal}
+          />
+        )}
+
+        {(activeTab === 'zappen' || miniOwnerTab === 'zappen') && (
           <ZappingView
             films={films}
             adultMode={adultMode}
@@ -737,8 +828,51 @@ export default function App() {
               setActiveTab('films');
               handleSelectFilm(film, false);
             }}
+            hiddenForMini={activeTab !== 'zappen'}
+            onMiniChange={(active) => handleMiniChange('zappen', active)}
+            onExpandFromMini={() => handleExpandFromMini('zappen')}
+            forceInlineSignal={forceInlineSignal}
           />
-        ) : loading ? (
+        )}
+
+        {activeTab === 'sources' && (
+          <SourcesView
+            sources={sources}
+            onAddSource={handleAddSource}
+            onRemoveSource={handleRemoveSource}
+          />
+        )}
+
+        {/* Keep minimized film detail mounted when user switches away from Filme */}
+        {activeTab !== 'films' && miniOwnerTab === 'films' && selectedFilm && (
+          <FilmDetail
+            film={selectedFilm}
+            otherFilms={upNextFilms}
+            feedbackMap={feedbackMap}
+            watchedIds={watchedIds}
+            watchlistIds={watchlistIds}
+            watched={watchedIds.includes(selectedFilm.id)}
+            saved={watchlistIds.includes(selectedFilm.id)}
+            autoplay={autoplay}
+            autoStartPlayback={autoStartPlayback}
+            nextFilm={nextFilm}
+            seriesGroup={selectedSeriesGroup}
+            notionConfigured={notionConfigured}
+            onBack={handleBack}
+            onSelectFilm={handleSelectFilm}
+            onFeedbackSaved={handleFeedbackSaved}
+            onToggleWatched={handleToggleWatched}
+            onToggleWatchlist={handleToggleWatchlist}
+            onToggleAutoplay={handleToggleAutoplay}
+            onNextFilm={handleNextFilm}
+            hiddenForMini
+            onMiniChange={(active) => handleMiniChange('films', active)}
+            onExpandFromMini={() => handleExpandFromMini('films')}
+            forceInlineSignal={forceInlineSignal}
+          />
+        )}
+
+        {activeTab !== 'films' ? null : loading ? (
           <div className="skeletonGrid" aria-label="Filme werden geladen">
             {Array.from({ length: 6 }).map((_, idx) => (
               <div className="skeletonCard" key={idx}>
@@ -781,6 +915,9 @@ export default function App() {
             onToggleWatchlist={handleToggleWatchlist}
             onToggleAutoplay={handleToggleAutoplay}
             onNextFilm={handleNextFilm}
+            onMiniChange={(active) => handleMiniChange('films', active)}
+            onExpandFromMini={() => handleExpandFromMini('films')}
+            forceInlineSignal={forceInlineSignal}
           />
         ) : (
           <>
@@ -932,6 +1069,69 @@ export default function App() {
           </>
         )}
       </main>
+
+      {/* Native iOS Bottom Tab Bar (Mobile) */}
+      <nav className="iosTabBar" aria-label="Hauptnavigation">
+        <button
+          type="button"
+          className={`iosTabBar__item ${activeTab === 'films' ? 'iosTabBar__item--active' : ''}`}
+          onClick={() => handleSwitchTab('films')}
+          aria-current={activeTab === 'films' ? 'page' : undefined}
+        >
+          <span className="iosTabBar__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2.5" y="4" width="19" height="16" rx="3" />
+              <path d="M7 4v16M17 4v16M2.5 9h4.5M17 9h4.5M2.5 15h4.5M17 15h4.5" />
+            </svg>
+          </span>
+          <span className="iosTabBar__label">Filme</span>
+        </button>
+
+        <button
+          type="button"
+          className={`iosTabBar__item ${activeTab === 'zappen' ? 'iosTabBar__item--active' : ''}`}
+          onClick={() => handleSwitchTab('zappen')}
+          aria-current={activeTab === 'zappen' ? 'page' : undefined}
+        >
+          <span className="iosTabBar__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+            </svg>
+          </span>
+          <span className="iosTabBar__label">Zappen</span>
+        </button>
+
+        <button
+          type="button"
+          className={`iosTabBar__item ${activeTab === 'live-tv' ? 'iosTabBar__item--active' : ''}`}
+          onClick={() => handleSwitchTab('live-tv')}
+          aria-current={activeTab === 'live-tv' ? 'page' : undefined}
+        >
+          <span className="iosTabBar__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2.5" y="6.5" width="19" height="13" rx="3" />
+              <path d="M8.5 3.5 12 6.5l3.5-3" />
+              <circle cx="17.5" cy="11" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+          <span className="iosTabBar__label">Live-TV</span>
+        </button>
+
+        <button
+          type="button"
+          className={`iosTabBar__item ${activeTab === 'sources' ? 'iosTabBar__item--active' : ''}`}
+          onClick={() => handleSwitchTab('sources')}
+          aria-current={activeTab === 'sources' ? 'page' : undefined}
+        >
+          <span className="iosTabBar__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+            </svg>
+          </span>
+          <span className="iosTabBar__label">Quellen</span>
+        </button>
+      </nav>
 
       {pinSettingsOpen && (
         <PinModal

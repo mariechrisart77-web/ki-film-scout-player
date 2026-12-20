@@ -1,10 +1,11 @@
-const CACHE_NAME = 'ki-film-scout-shell-v2';
+const CACHE_NAME = 'kinoflow-shell-v3';
 const SHELL_ASSETS = [
   '/',
   '/manifest.webmanifest',
-  '/icon-192x192.png',
-  '/icon-512x512.png',
-  '/icon.svg',
+  '/icons/apple-touch-icon.png',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/favicon.svg',
 ];
 
 self.addEventListener('install', (event) => {

@@ -1,0 +1,993 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Hls from 'hls.js';
+import type { LiveChannel } from '../model/liveTv';
+import { loadYouTubeIframeApi, type YTPlayer } from '../lib/youtubeApi';
+
+export type SubtitleLang = 'off' | 'es' | 'de';
+
+interface CaptionCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+interface WebKitVideoElement extends HTMLVideoElement {
+  webkitSupportsPresentationMode?: (mode: string) => boolean;
+  webkitSetPresentationMode?: (mode: string) => void;
+  webkitPresentationMode?: string;
+}
+
+export interface SmartPlayerProps {
+  kind: 'youtube' | 'hls' | 'iframe';
+  title: string;
+  youtubeId?: string;
+  channel?: LiveChannel;
+  embedUrl?: string;
+  autoplay?: boolean;
+  startupTimeoutMs?: number;
+  onEnded?: () => void;
+  onFatalError?: (reason: string) => void;
+  onPlaying?: () => void;
+  onMiniChange?: (isMini: boolean) => void;
+  onExpandFromMini?: () => void;
+  onCloseMini?: () => void;
+  /** Increment to force exit mini mode (e.g. when another player starts). */
+  forceInlineSignal?: number;
+}
+
+const SPEED_OPTIONS = [0.5, 0.75, 0.85, 1, 1.25, 1.5, 2];
+
+function formatRate(rate: number): string {
+  return `${rate}×`;
+}
+
+export default function SmartPlayer({
+  kind,
+  title,
+  youtubeId,
+  channel,
+  embedUrl,
+  autoplay = false,
+  startupTimeoutMs = 0,
+  onEnded,
+  onFatalError,
+  onPlaying,
+  onMiniChange,
+  onExpandFromMini,
+  onCloseMini,
+  forceInlineSignal = 0,
+}: SmartPlayerProps) {
+  // Video / YouTube refs
+  const videoRef = useRef<WebKitVideoElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
+  const ytHostRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayer | null>(null);
+  const ytReadyRef = useRef(false);
+
+  // Callback refs to avoid effect re-runs
+  const onEndedRef = useRef(onEnded);
+  const onFatalErrorRef = useRef(onFatalError);
+  const onPlayingRef = useRef(onPlaying);
+  useEffect(() => { onEndedRef.current = onEnded; }, [onEnded]);
+  useEffect(() => { onFatalErrorRef.current = onFatalError; }, [onFatalError]);
+  useEffect(() => { onPlayingRef.current = onPlaying; }, [onPlaying]);
+
+  // HLS status
+  const [hlsStatus, setHlsStatus] = useState<'loading' | 'playing' | 'error'>('loading');
+  const [hlsErrorMsg, setHlsErrorMsg] = useState<string | null>(null);
+
+  // Speed & Live timeshift
+  const [playbackRate, setPlaybackRate] = useState<number>(1);
+  const [speedNote, setSpeedNote] = useState<string | null>(null);
+  const [behindLiveSec, setBehindLiveSec] = useState<number>(0);
+
+  // Subtitles & Lernfeld
+  const [subLang, setSubLang] = useState<SubtitleLang>('off');
+  const [lernfeldOpen, setLernfeldOpen] = useState<boolean>(false);
+  const [ytCues, setYtCues] = useState<CaptionCue[]>([]);
+  const [ytCuesStatus, setYtCuesStatus] = useState<'idle' | 'loading' | 'ready' | 'unavailable'>('idle');
+  const [activeCueIdx, setActiveCueIdx] = useState<number>(-1);
+  const [hlsCueText, setHlsCueText] = useState<string>('');
+  const [hlsHasTextTrack, setHlsHasTextTrack] = useState<boolean>(false);
+
+  // System PiP support
+  const [canSystemPip, setCanSystemPip] = useState<boolean>(false);
+
+  // Draggable Mini-Player state
+  const [isMini, setIsMini] = useState<boolean>(false);
+  const [miniPos, setMiniPos] = useState<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const miniWrapRef = useRef<HTMLDivElement | null>(null);
+
+  // Reset mini mode if parent signals another player took over
+  useEffect(() => {
+    if (forceInlineSignal > 0 && isMini) {
+      setIsMini(false);
+      onMiniChange?.(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forceInlineSignal]);
+
+  // Ensure mini-player starts in a clean default corner (bottom-right above tab bar)
+  const getDefaultMiniPos = useCallback(() => {
+    const isMobile = window.innerWidth <= 768;
+    const w = isMobile ? 216 : 320;
+    const h = Math.round(w * (9 / 16)) + 34;
+    const bottomInset = isMobile ? 86 : 24;
+    const x = Math.max(10, window.innerWidth - w - 12);
+    const y = Math.max(60, window.innerHeight - h - bottomInset);
+    return { x, y };
+  }, []);
+
+  const clampMiniPos = useCallback((x: number, y: number, w: number, h: number) => {
+    const isMobile = window.innerWidth <= 768;
+    const minX = 8;
+    const maxX = Math.max(minX, window.innerWidth - w - 8);
+    const minY = isMobile ? 52 : 14;
+    const maxY = Math.max(minY, window.innerHeight - h - (isMobile ? 76 : 14));
+    return {
+      x: Math.min(maxX, Math.max(minX, x)),
+      y: Math.min(maxY, Math.max(minY, y)),
+    };
+  }, []);
+
+  const toggleMini = useCallback(() => {
+    setIsMini((prev) => {
+      const next = !prev;
+      if (next && !miniPos) {
+        setMiniPos(getDefaultMiniPos());
+      }
+      onMiniChange?.(next);
+      return next;
+    });
+  }, [getDefaultMiniPos, miniPos, onMiniChange]);
+
+  const handleExpandMini = useCallback(() => {
+    setIsMini(false);
+    onMiniChange?.(false);
+    onExpandFromMini?.();
+  }, [onExpandFromMini, onMiniChange]);
+
+  const handleCloseMini = useCallback(() => {
+    setIsMini(false);
+    onMiniChange?.(false);
+    onCloseMini?.();
+  }, [onCloseMini, onMiniChange]);
+
+  // Keep mini-player clamped on resize / orientation change
+  useEffect(() => {
+    if (!isMini) return;
+    const onResize = () => {
+      const el = miniWrapRef.current;
+      const w = el?.offsetWidth || (window.innerWidth <= 768 ? 216 : 320);
+      const h = el?.offsetHeight || 160;
+      setMiniPos((prev) => {
+        const base = prev ?? getDefaultMiniPos();
+        return clampMiniPos(base.x, base.y, w, h);
+      });
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [isMini, clampMiniPos, getDefaultMiniPos]);
+
+  // Pointer drag handlers for mini-player header
+  const onDragPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const el = miniWrapRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    dragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+      width: rect.width,
+      height: rect.height,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  };
+
+  const onDragPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    const next = clampMiniPos(
+      d.origX + (e.clientX - d.startX),
+      d.origY + (e.clientY - d.startY),
+      d.width,
+      d.height
+    );
+    setMiniPos(next);
+  };
+
+  const onDragPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d || d.pointerId !== e.pointerId) return;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
+
+  // =========================================================================
+  // 1. YOUTUBE IFRAME API LIFECYCLE
+  // =========================================================================
+  useEffect(() => {
+    if (kind !== 'youtube' || !youtubeId) return;
+    let cancelled = false;
+    ytReadyRef.current = false;
+    setPlaybackRate(1);
+    setSpeedNote(null);
+
+    loadYouTubeIframeApi()
+      .then((YT) => {
+        if (cancelled || !ytHostRef.current) return;
+        // Clear previous host contents cleanly
+        ytHostRef.current.innerHTML = '';
+        const mountDiv = document.createElement('div');
+        ytHostRef.current.appendChild(mountDiv);
+
+        const playerVars: Record<string, string | number> = {
+          rel: 0,
+          modestbranding: 1,
+          playsinline: 1,
+          autoplay: autoplay ? 1 : 0,
+          enablejsapi: 1,
+          origin: window.location.origin,
+        };
+        if (subLang !== 'off') {
+          playerVars.cc_load_policy = 1;
+          playerVars.cc_lang_pref = subLang;
+          playerVars.hl = subLang;
+        }
+
+        const player = new YT.Player(mountDiv, {
+          videoId: youtubeId,
+          width: '100%',
+          height: '100%',
+          playerVars,
+          events: {
+            onReady: (ev) => {
+              if (cancelled) return;
+              ytReadyRef.current = true;
+              ytPlayerRef.current = ev.target;
+              onPlayingRef.current?.();
+            },
+            onStateChange: (ev) => {
+              if (cancelled) return;
+              if (ev.data === 0) {
+                onEndedRef.current?.();
+              }
+            },
+            onPlaybackRateChange: (ev) => {
+              if (cancelled) return;
+              if (typeof ev.data === 'number') {
+                setPlaybackRate(ev.data);
+              }
+            },
+          },
+        });
+        ytPlayerRef.current = player;
+      })
+      .catch(() => {
+        // Fallback handled if script blocked
+      });
+
+    return () => {
+      cancelled = true;
+      ytReadyRef.current = false;
+      try {
+        ytPlayerRef.current?.destroy();
+      } catch {
+        // ignore
+      }
+      ytPlayerRef.current = null;
+    };
+    // Intentionally only re-init YouTube player when videoId / kind changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind, youtubeId]);
+
+  // Apply YouTube caption language when subLang changes
+  useEffect(() => {
+    if (kind !== 'youtube') return;
+    const p = ytPlayerRef.current;
+    if (p && ytReadyRef.current) {
+      try {
+        if (subLang === 'off') {
+          p.setOption?.('captions', 'track', {});
+        } else {
+          p.loadModule?.('captions');
+          p.setOption?.('captions', 'track', { languageCode: subLang });
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [kind, subLang]);
+
+  // Fetch YouTube captions for Lernfeld when subLang is ES/DE
+  useEffect(() => {
+    if (kind !== 'youtube' || !youtubeId || subLang === 'off') {
+      setYtCues([]);
+      setYtCuesStatus('idle');
+      setActiveCueIdx(-1);
+      return;
+    }
+
+    let cancelled = false;
+    setYtCuesStatus('loading');
+    setYtCues([]);
+    setActiveCueIdx(-1);
+
+    fetch(`/api/captions?v=${encodeURIComponent(youtubeId)}&lang=${encodeURIComponent(subLang)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: { available?: boolean; cues?: CaptionCue[] } | null) => {
+        if (cancelled) return;
+        if (data?.available && Array.isArray(data.cues) && data.cues.length > 0) {
+          setYtCues(data.cues);
+          setYtCuesStatus('ready');
+        } else {
+          setYtCues([]);
+          setYtCuesStatus('unavailable');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setYtCues([]);
+          setYtCuesStatus('unavailable');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [kind, youtubeId, subLang]);
+
+  // Sync YouTube cues every 250ms while Lernfeld is open
+  useEffect(() => {
+    if (kind !== 'youtube' || ytCues.length === 0 || !lernfeldOpen) return;
+
+    const timer = window.setInterval(() => {
+      const p = ytPlayerRef.current;
+      if (!p || !ytReadyRef.current) return;
+      let t = 0;
+      try {
+        t = p.getCurrentTime();
+      } catch {
+        return;
+      }
+      // Binary-ish or linear scan for current cue
+      let idx = -1;
+      for (let i = 0; i < ytCues.length; i++) {
+        if (t >= ytCues[i].start && t <= ytCues[i].end + 0.35) {
+          idx = i;
+          break;
+        }
+        if (ytCues[i].start > t) {
+          idx = Math.max(0, i - 1);
+          break;
+        }
+      }
+      setActiveCueIdx(idx);
+    }, 250);
+
+    return () => window.clearInterval(timer);
+  }, [kind, ytCues, lernfeldOpen]);
+
+  // =========================================================================
+  // 2. HLS <video> LIFECYCLE
+  // =========================================================================
+  useEffect(() => {
+    if (kind !== 'hls' || !channel) return;
+    const video = videoRef.current;
+    if (!video) return;
+
+    let hls: Hls | null = null;
+    let cancelled = false;
+    let settled = false;
+    let startupTimer: number | null = null;
+
+    setHlsStatus('loading');
+    setHlsErrorMsg(null);
+    setPlaybackRate(1);
+    setBehindLiveSec(0);
+    setHlsCueText('');
+    setHlsHasTextTrack(false);
+
+    // Check native System PiP capability
+    const checkPip = () => {
+      const webkitPip = typeof video.webkitSupportsPresentationMode === 'function'
+        && video.webkitSupportsPresentationMode('picture-in-picture');
+      const stdPip = Boolean(document.pictureInPictureEnabled && !video.disablePictureInPicture);
+      setCanSystemPip(Boolean(webkitPip || stdPip));
+    };
+    checkPip();
+
+    const clearTimer = () => {
+      if (startupTimer !== null) {
+        window.clearTimeout(startupTimer);
+        startupTimer = null;
+      }
+    };
+
+    const markPlaying = () => {
+      if (cancelled) return;
+      settled = true;
+      clearTimer();
+      setHlsStatus('playing');
+      checkPip();
+      onPlayingRef.current?.();
+    };
+
+    const markError = (msg: string) => {
+      if (cancelled || settled) return;
+      settled = true;
+      clearTimer();
+      setHlsStatus('error');
+      setHlsErrorMsg(msg);
+      onFatalErrorRef.current?.(msg);
+    };
+
+    const onVideoPlaying = () => markPlaying();
+    const onCanPlay = () => markPlaying();
+    const onVideoError = () => {
+      markError(
+        'Dieser Stream konnte im Browser nicht direkt gestartet werden (häufig wegen CORS-Schutz oder Geo-Sperre des Senders).'
+      );
+    };
+
+    video.addEventListener('playing', onVideoPlaying);
+    video.addEventListener('canplay', onCanPlay);
+    video.addEventListener('error', onVideoError);
+    video.addEventListener('loadedmetadata', checkPip);
+
+    if (startupTimeoutMs > 0) {
+      startupTimer = window.setTimeout(() => {
+        if (!cancelled && !settled) {
+          hls?.destroy();
+          hls = null;
+          hlsRef.current = null;
+          markError('Stream reagiert nicht (Zeitüberschreitung).');
+        }
+      }, startupTimeoutMs);
+    }
+
+    if (Hls.isSupported()) {
+      hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+        backBufferLength: 180,
+        maxBufferLength: 60,
+      });
+      hlsRef.current = hls;
+      hls.loadSource(channel.streamUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (cancelled) return;
+        video.play().catch(() => {
+          markPlaying();
+        });
+      });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal && !cancelled) {
+          const msg =
+            data.type === Hls.ErrorTypes.NETWORK_ERROR
+              ? 'Stream blockiert den direkten Browser-Zugriff (CORS/Geo-Sperre) oder ist gerade offline.'
+              : 'Stream-Format konnte im Browser nicht dekodiert werden.';
+          hls?.destroy();
+          hls = null;
+          hlsRef.current = null;
+          markError(msg);
+        }
+      });
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.src = channel.streamUrl;
+      video.play().catch(() => {
+        markPlaying();
+      });
+    } else {
+      markError('Dein Browser unterstützt kein direktes HLS-Streaming.');
+    }
+
+    return () => {
+      cancelled = true;
+      clearTimer();
+      video.removeEventListener('playing', onVideoPlaying);
+      video.removeEventListener('canplay', onCanPlay);
+      video.removeEventListener('error', onVideoError);
+      video.removeEventListener('loadedmetadata', checkPip);
+      if (hls) {
+        hls.destroy();
+      }
+      hlsRef.current = null;
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [kind, channel?.streamUrl, startupTimeoutMs]);
+
+  // HLS Live edge monitor (timeshift indicator)
+  useEffect(() => {
+    if (kind !== 'hls') return;
+    const timer = window.setInterval(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      const hls = hlsRef.current;
+      let liveEdge: number | null = null;
+      if (hls && typeof hls.liveSyncPosition === 'number' && Number.isFinite(hls.liveSyncPosition)) {
+        liveEdge = hls.liveSyncPosition;
+      } else if (video.seekable && video.seekable.length > 0) {
+        liveEdge = video.seekable.end(video.seekable.length - 1);
+      }
+      if (liveEdge !== null && Number.isFinite(video.currentTime)) {
+        const diff = Math.max(0, liveEdge - video.currentTime);
+        setBehindLiveSec(diff);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [kind]);
+
+  // HLS textTracks listener for ES/DE subtitles & Lernfeld
+  useEffect(() => {
+    if (kind !== 'hls') return;
+    const video = videoRef.current;
+    if (!video || !video.textTracks) return;
+
+    const applyTracks = () => {
+      const tracks = Array.from(video.textTracks);
+      let matchedTrack: TextTrack | null = null;
+
+      for (const track of tracks) {
+        const lang = (track.language || '').toLowerCase();
+        const label = (track.label || '').toLowerCase();
+        const matchesEs = lang.startsWith('es') || lang.startsWith('spa') || label.includes('espa') || label.includes('span');
+        const matchesDe = lang.startsWith('de') || lang.startsWith('ger') || label.includes('deut') || label.includes('germ');
+
+        if (subLang === 'off') {
+          track.mode = 'disabled';
+        } else if ((subLang === 'es' && matchesEs) || (subLang === 'de' && matchesDe)) {
+          matchedTrack = track;
+          track.mode = lernfeldOpen ? 'hidden' : 'showing';
+        } else {
+          track.mode = 'disabled';
+        }
+      }
+
+      // If no language-matched track, fall back to first track if any exists
+      if (!matchedTrack && subLang !== 'off' && tracks.length > 0) {
+        matchedTrack = tracks[0];
+        matchedTrack.mode = lernfeldOpen ? 'hidden' : 'showing';
+      }
+
+      setHlsHasTextTrack(Boolean(matchedTrack));
+      if (!matchedTrack) {
+        setHlsCueText('');
+      }
+    };
+
+    const onCueChange = (ev: Event) => {
+      const track = ev.target as TextTrack | null;
+      if (!track || !track.activeCues || track.activeCues.length === 0) {
+        setHlsCueText('');
+        return;
+      }
+      const texts: string[] = [];
+      for (let i = 0; i < track.activeCues.length; i++) {
+        const cue = track.activeCues[i] as VTTCue;
+        if (cue?.text) texts.push(cue.text.replace(/<[^>]+>/g, '').trim());
+      }
+      setHlsCueText(texts.filter(Boolean).join(' '));
+    };
+
+    const bindTracks = () => {
+      applyTracks();
+      for (const track of Array.from(video.textTracks)) {
+        track.removeEventListener('cuechange', onCueChange);
+        track.addEventListener('cuechange', onCueChange);
+      }
+    };
+
+    bindTracks();
+    video.textTracks.addEventListener('addtrack', bindTracks);
+    return () => {
+      video.textTracks.removeEventListener('addtrack', bindTracks);
+      for (const track of Array.from(video.textTracks)) {
+        track.removeEventListener('cuechange', onCueChange);
+      }
+    };
+  }, [kind, subLang, lernfeldOpen, hlsStatus]);
+
+  // =========================================================================
+  // 3. UNIFIED CONTROL HANDLERS
+  // =========================================================================
+  const handleRewind5 = () => {
+    if (kind === 'youtube') {
+      const p = ytPlayerRef.current;
+      if (p && ytReadyRef.current) {
+        try {
+          const cur = p.getCurrentTime();
+          p.seekTo(Math.max(0, cur - 5), true);
+        } catch {
+          // ignore
+        }
+      }
+    } else if (kind === 'hls') {
+      const v = videoRef.current;
+      if (v) {
+        v.currentTime = Math.max(0, v.currentTime - 5);
+      }
+    }
+  };
+
+  const handleSetSpeed = (targetRate: number) => {
+    setSpeedNote(null);
+    if (kind === 'youtube') {
+      const p = ytPlayerRef.current;
+      if (p && ytReadyRef.current) {
+        try {
+          const supported = p.getAvailablePlaybackRates?.() || [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2];
+          let chosen = targetRate;
+          if (!supported.includes(targetRate)) {
+            // Snap to nearest supported YouTube rate
+            chosen = supported.reduce((best, r) =>
+              Math.abs(r - targetRate) < Math.abs(best - targetRate) ? r : best
+            , supported[0] ?? 1);
+            setSpeedNote(`YouTube: ${chosen}×`);
+          }
+          p.setPlaybackRate(chosen);
+          setPlaybackRate(chosen);
+        } catch {
+          setPlaybackRate(targetRate);
+        }
+      } else {
+        setPlaybackRate(targetRate);
+      }
+    } else if (kind === 'hls') {
+      const v = videoRef.current;
+      if (v) {
+        v.playbackRate = targetRate;
+        setPlaybackRate(targetRate);
+      }
+    }
+  };
+
+  const handleBackToLive = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.playbackRate = 1;
+    setPlaybackRate(1);
+    const hls = hlsRef.current;
+    if (hls && typeof hls.liveSyncPosition === 'number' && Number.isFinite(hls.liveSyncPosition)) {
+      v.currentTime = hls.liveSyncPosition;
+    } else if (v.seekable && v.seekable.length > 0) {
+      v.currentTime = Math.max(0, v.seekable.end(v.seekable.length - 1) - 1);
+    }
+    setBehindLiveSec(0);
+    v.play().catch(() => {});
+  };
+
+  const handleSystemPip = async () => {
+    const v = videoRef.current;
+    if (!v) return;
+    try {
+      if (typeof v.webkitSetPresentationMode === 'function' && v.webkitSupportsPresentationMode?.('picture-in-picture')) {
+        v.webkitSetPresentationMode(
+          v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture'
+        );
+      } else if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else if (typeof v.requestPictureInPicture === 'function') {
+        await v.requestPictureInPicture();
+      }
+    } catch {
+      // ignore user-gesture / browser errors
+    }
+  };
+
+  const handleSelectSubLang = (lang: SubtitleLang) => {
+    setSubLang(lang);
+    if (lang !== 'off') {
+      setLernfeldOpen(true);
+    }
+  };
+
+  const isBehindLive = kind === 'hls' && (behindLiveSec > 4.5 || playbackRate !== 1);
+  const canControlPlayback = kind === 'youtube' || kind === 'hls';
+
+  // Build Lernfeld display lines
+  const prevCue = activeCueIdx > 0 ? ytCues[activeCueIdx - 1]?.text : '';
+  const currentCue = activeCueIdx >= 0 ? ytCues[activeCueIdx]?.text : '';
+  const nextCue = activeCueIdx >= 0 && activeCueIdx + 1 < ytCues.length ? ytCues[activeCueIdx + 1]?.text : '';
+
+  const miniStyle: React.CSSProperties | undefined = isMini && miniPos
+    ? { left: `${miniPos.x}px`, top: `${miniPos.y}px` }
+    : undefined;
+
+  return (
+    <div className="kfMiniHost">
+      {/* Placeholder when popped out into floating mini-player */}
+      {isMini && (
+        <div className="kfMiniPlaceholder">
+          <div className="kfMiniPlaceholder__info">
+            <span className="kfMiniPlaceholder__dot" aria-hidden="true" />
+            <span>Läuft im Mini-Player: <strong>{title}</strong></span>
+          </div>
+          <button type="button" className="kfMiniPlaceholder__btn" onClick={handleExpandMini}>
+            ⤢ Zurück ins große Bild
+          </button>
+        </div>
+      )}
+
+      {/* Actual Player Container — NEVER unmounted when toggling mini mode! */}
+      <div
+        ref={miniWrapRef}
+        className={`kfPlayerWrap ${isMini ? 'kfPlayerWrap--mini' : ''}`}
+        style={miniStyle}
+      >
+        {isMini && (
+          <div
+            className="kfMiniBar"
+            onPointerDown={onDragPointerDown}
+            onPointerMove={onDragPointerMove}
+            onPointerUp={onDragPointerUp}
+            onPointerCancel={onDragPointerUp}
+            title="Ziehen zum Verschieben"
+          >
+            <span className="kfMiniBar__grip" aria-hidden="true">⋮⋮</span>
+            <span className="kfMiniBar__title">{title}</span>
+            <button
+              type="button"
+              className="kfMiniBar__btn"
+              onClick={handleExpandMini}
+              aria-label="Vergrößern"
+              title="Groß anzeigen"
+            >
+              ⤢
+            </button>
+            <button
+              type="button"
+              className="kfMiniBar__btn kfMiniBar__btn--close"
+              onClick={handleCloseMini}
+              aria-label="Mini-Player schließen"
+              title="Schließen"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div className="kfPlayerStage">
+          {kind === 'youtube' && (
+            <div ref={ytHostRef} className="kfPlayerStage__ytHost" />
+          )}
+
+          {kind === 'hls' && (
+            <>
+              <video
+                ref={videoRef}
+                className="kfPlayerStage__video"
+                controls
+                playsInline
+                autoPlay
+                webkit-playsinline="true"
+              />
+              {hlsStatus === 'loading' && (
+                <div className="livePlayerCard__overlay">
+                  <span>⏳ Stream wird verbunden…</span>
+                </div>
+              )}
+              {hlsStatus === 'error' && channel && (
+                <div className="livePlayerCard__overlay livePlayerCard__overlay--error">
+                  <p>{hlsErrorMsg}</p>
+                  <div className="livePlayerCard__fallbackLinks">
+                    {channel.webUrl && (
+                      <a
+                        href={channel.webUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="primaryCta"
+                      >
+                        Auf Sender-Webseite öffnen ↗
+                      </a>
+                    )}
+                    <a
+                      href={channel.streamUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="liveSecondaryBtn"
+                    >
+                      Direkt-Stream (.m3u8) öffnen ↗
+                    </a>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
+          {kind === 'iframe' && embedUrl && (
+            <iframe
+              src={embedUrl}
+              title={title}
+              className="kfPlayerStage__iframe"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+              allowFullScreen
+            />
+          )}
+        </div>
+      </div>
+
+      {/* Unified iOS Media Control Bar directly under the player */}
+      {!isMini && (
+        <div className="kfControlBar" role="toolbar" aria-label="Player-Steuerung">
+          <div className="kfControlBar__row">
+            {canControlPlayback && (
+              <button
+                type="button"
+                className="kfCtrlBtn kfCtrlBtn--rewind"
+                onClick={handleRewind5}
+                title="5 Sekunden zurückspulen"
+              >
+                ↺ -5s
+              </button>
+            )}
+
+            {kind === 'hls' && (
+              <button
+                type="button"
+                className={`kfLivePill ${isBehindLive ? 'kfLivePill--behind' : 'kfLivePill--live'}`}
+                onClick={isBehindLive ? handleBackToLive : undefined}
+                title={isBehindLive ? 'Zurück zum aktuellen Live-Punkt (1×)' : 'Du bist live'}
+              >
+                {isBehindLive
+                  ? `↺ Zurück zu Live${behindLiveSec > 5 ? ` (-${Math.round(behindLiveSec)}s)` : ''}`
+                  : '● Live'}
+              </button>
+            )}
+
+            {canControlPlayback && (
+              <div className="kfSpeedGroup" aria-label="Wiedergabegeschwindigkeit">
+                <label className="kfSpeedSelectWrap">
+                  <span className="kfSpeedLabel">Tempo</span>
+                  <select
+                    className="kfSpeedSelect"
+                    value={playbackRate}
+                    onChange={(e) => handleSetSpeed(Number(e.target.value))}
+                    aria-label="Geschwindigkeit wählen"
+                  >
+                    {SPEED_OPTIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {formatRate(r)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {speedNote && <span className="kfSpeedNote">{speedNote}</span>}
+              </div>
+            )}
+
+            <div className="kfPipGroup">
+              <button
+                type="button"
+                className="kfCtrlBtn kfCtrlBtn--pip"
+                onClick={toggleMini}
+                title="Als verschiebbares Bild-im-Bild schweben lassen"
+              >
+                ⧉ Mini / PiP
+              </button>
+
+              {kind === 'hls' && canSystemPip && (
+                <button
+                  type="button"
+                  className="kfCtrlBtn"
+                  onClick={handleSystemPip}
+                  title="System Bild-im-Bild (iOS / Browser)"
+                >
+                  📺 System-PiP
+                </button>
+              )}
+            </div>
+          </div>
+
+          {canControlPlayback && (
+            <div className="kfControlBar__row kfControlBar__row--subs">
+              <div className="kfSubPills" role="group" aria-label="Untertitel">
+                <span className="kfSubPills__label">UT:</span>
+                {(['off', 'es', 'de'] as SubtitleLang[]).map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    className={`kfSubPill ${subLang === lang ? 'kfSubPill--active' : ''}`}
+                    onClick={() => handleSelectSubLang(lang)}
+                  >
+                    {lang === 'off' ? 'Aus' : lang.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className={`kfCtrlBtn ${lernfeldOpen ? 'kfCtrlBtn--active' : ''}`}
+                onClick={() => setLernfeldOpen((v) => !v)}
+              >
+                📖 Lernfeld {lernfeldOpen ? 'aus' : 'an'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Portrait Learning Panel ("Lernfeld") */}
+      {!isMini && lernfeldOpen && canControlPlayback && (
+        <section className="kfLernfeld" aria-label="Untertitel-Lernfeld">
+          <div className="kfLernfeld__header">
+            <div className="kfLernfeld__badgeGroup">
+              <span className="kfLernfeld__badge">
+                {subLang === 'off' ? 'LERNFELD' : subLang.toUpperCase()}
+              </span>
+              <span className="kfLernfeld__title">Untertitel-Lernfeld</span>
+            </div>
+            <div className="kfLernfeld__quick">
+              <button type="button" className="kfQuickBtn" onClick={handleRewind5}>
+                ↺ -5s
+              </button>
+              {[0.75, 0.85, 1].map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className={`kfQuickBtn ${Math.abs(playbackRate - r) < 0.03 ? 'kfQuickBtn--active' : ''}`}
+                  onClick={() => handleSetSpeed(r)}
+                >
+                  {formatRate(r)}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="kfLernfeld__body">
+            {subLang === 'off' ? (
+              <p className="kfLernfeld__hint">
+                Wähle oben <strong>ES</strong> oder <strong>DE</strong>, um Untertitel im Lernfeld mitzulesen.
+              </p>
+            ) : kind === 'youtube' ? (
+              ytCuesStatus === 'loading' ? (
+                <p className="kfLernfeld__hint">⏳ Lade {subLang.toUpperCase()}-Untertitel…</p>
+              ) : ytCuesStatus === 'ready' && ytCues.length > 0 ? (
+                <div className="kfLernfeld__lines">
+                  {prevCue && <p className="kfLernfeld__line kfLernfeld__line--muted">{prevCue}</p>}
+                  <p className="kfLernfeld__line kfLernfeld__line--current">
+                    {currentCue || '▶ Video starten, um Untertitel live mitzulesen…'}
+                  </p>
+                  {nextCue && <p className="kfLernfeld__line kfLernfeld__line--muted">{nextCue}</p>}
+                </div>
+              ) : (
+                <p className="kfLernfeld__hint">
+                  YouTube-Untertitel ({subLang.toUpperCase()}) direkt im Video aktiv — dieser Stream liefert keinen separaten Text-Feed für das Lernfeld.
+                </p>
+              )
+            ) : (
+              hlsHasTextTrack ? (
+                <p className="kfLernfeld__line kfLernfeld__line--current">
+                  {hlsCueText || `Warte auf nächste ${subLang.toUpperCase()}-Untertitelzeile im Live-Stream…`}
+                </p>
+              ) : (
+                <p className="kfLernfeld__hint">
+                  Dieser Live-Stream sendet aktuell keine separaten {subLang.toUpperCase()}-WebVTT-Untertitel. Du kannst trotzdem mit 0.75× / 0.85× und ↺ -5s im Timeshift mithören.
+                </p>
+              )
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

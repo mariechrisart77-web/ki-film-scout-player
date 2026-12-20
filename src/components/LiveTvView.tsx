@@ -26,7 +26,7 @@ import {
   saveCustomM3uChannels,
   saveLocalAlerts,
 } from '../lib/liveTvStore';
-import HlsPlayer from './HlsPlayer';
+import SmartPlayer from './SmartPlayer';
 
 type CountryFilter = 'ALL' | ChannelCountry;
 type RemoteSubTab = 'channels' | 'dmax' | 'alerts' | 'm3u';
@@ -38,6 +38,10 @@ const LAST_CHANNEL_KEY = 'kfs_last_live_channel_id_v1';
 
 interface LiveTvViewProps {
   onStartZapping?: (mix?: 'all' | 'live-tv') => void;
+  hiddenForMini?: boolean;
+  onMiniChange?: (active: boolean) => void;
+  onExpandFromMini?: () => void;
+  forceInlineSignal?: number;
 }
 
 function loadLastChannelId(): string | null {
@@ -82,7 +86,13 @@ function pickInitialChannel(
   return esPool[0] ?? pool[0] ?? allChannels[0];
 }
 
-export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
+export default function LiveTvView({
+  onStartZapping,
+  hiddenForMini = false,
+  onMiniChange,
+  onExpandFromMini,
+  forceInlineSignal = 0,
+}: LiveTvViewProps) {
   // Active sub-tab (ONLY ONE panel open at a time!)
   const [subTab, setSubTab] = useState<RemoteSubTab>('channels');
 
@@ -735,30 +745,37 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
       : '📺 TV';
 
   return (
-    <div className="remoteLivePage">
+    <div className={`remoteLivePage ${hiddenForMini ? 'kfTabHiddenForMini' : ''}`}>
       {/* 1. TOP INLINE 16:9 TV SCREEN — IMMEDIATELY VISIBLE WITHOUT SCROLLING */}
       <section className="remotePlayerCard" aria-label="Live-TV Player">
-        <div className="remoteStage">
+        <div className="remoteStage remoteStage--smart">
           {nowPlaying?.kind === 'channel' ? (
-            <HlsPlayer
+            <SmartPlayer
               key={nowPlaying.channel.id}
+              kind="hls"
               channel={nowPlaying.channel}
-              compact
+              title={nowPlaying.channel.name}
               startupTimeoutMs={7000}
               onPlaying={() => {
                 autoSkipStreakRef.current = 0;
               }}
               onFatalError={() => handleStreamFatalError(nowPlaying.channel)}
+              onMiniChange={onMiniChange}
+              onExpandFromMini={onExpandFromMini}
+              onCloseMini={() => setNowPlaying(null)}
+              forceInlineSignal={forceInlineSignal}
             />
           ) : nowPlaying?.kind === 'episode' ? (
-            <iframe
+            <SmartPlayer
               key={nowPlaying.episode.id}
-              src={`https://www.youtube-nocookie.com/embed/${nowPlaying.episode.youtubeId}?autoplay=1&rel=0&playsinline=1&modestbranding=1`}
+              kind="youtube"
+              youtubeId={nowPlaying.episode.youtubeId}
               title={nowPlaying.episode.title}
-              className="playerIframe"
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-              referrerPolicy="strict-origin-when-cross-origin"
-              allowFullScreen
+              autoplay
+              onMiniChange={onMiniChange}
+              onExpandFromMini={onExpandFromMini}
+              onCloseMini={() => setNowPlaying(null)}
+              forceInlineSignal={forceInlineSignal}
             />
           ) : (
             <div className="remoteStage__placeholder">
