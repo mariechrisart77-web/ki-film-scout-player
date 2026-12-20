@@ -185,7 +185,7 @@ export default function LiveWallOverlay({
     return out;
   }, [favoriteChannels, channels]);
 
-  const pageSize = 6;
+  const pageSize = 8;
   const totalPages = Math.max(1, Math.ceil(orderedPool.length / pageSize));
   const safePage = page % totalPages;
   const startIdx = safePage * pageSize;
@@ -219,13 +219,13 @@ export default function LiveWallOverlay({
       className="kfWallOverlay"
       role="dialog"
       aria-modal="true"
-      aria-label="6er-Live-Wall"
+      aria-label="8er-Live-Wall"
       onClick={onClose}
     >
       <div className="kfWallSheet" onClick={(e) => e.stopPropagation()}>
         <header className="kfWallHeader">
           <div className="kfWallHeader__titleWrap">
-            <h2 className="kfWallHeader__title">📺 6er-Live-Wall</h2>
+            <h2 className="kfWallHeader__title">📺 8er-Live-Wall</h2>
             <span className="kfWallHeader__sub">{subtitle}</span>
           </div>
           <div className="kfWallHeader__actions">
@@ -235,14 +235,14 @@ export default function LiveWallOverlay({
                 className="kfWallBtn kfWallBtn--next"
                 onClick={() => setPage((p) => (p + 1) % totalPages)}
               >
-                ↻ Andere 6
+                ↻ Andere 8
               </button>
             )}
             <button
               type="button"
               className="kfWallBtn kfWallBtn--close"
               onClick={onClose}
-              aria-label="6er-Live-Wall schließen"
+              aria-label="8er-Live-Wall schließen"
             >
               ✕ Schließen
             </button>
@@ -265,7 +265,7 @@ export default function LiveWallOverlay({
         </div>
 
         <footer className="kfWallFooter">
-          6× Live stumm · Tipp auf Kachel = Vollbild mit Ton · stoppt beim Schließen
+          8× Live stumm · Tipp auf Kachel = Vollbild mit Ton · stoppt beim Schließen
         </footer>
       </div>
     </div>

@@ -39,7 +39,13 @@ import LivePreviewCard from './LivePreviewCard';
 import RadioPlayerPanel from './RadioPlayerPanel';
 import LiveWallOverlay from './LiveWallOverlay';
 
-type CountryFilter = 'ALL' | ChannelCountry;
+type CountryFilter = 'ALL' | ChannelCountry | 'ADULT';
+
+function isAdultChannel(ch: LiveChannel): boolean {
+  const cat = (ch.category || '').toLowerCase();
+  const name = (ch.name || '').toLowerCase();
+  return cat.includes('18+') || name.includes('18+');
+}
 type SortMode = 'category' | 'recommended' | 'favorites' | 'live-epg' | 'az';
 type RemoteSubTab = 'channels' | 'tonight' | 'dmax' | 'radio' | 'alerts' | 'm3u';
 type TonightFilter = 'ALL' | 'DMAX' | 'Crime & Polizei' | 'Kino & Serien' | 'Vollprogramm';
@@ -447,15 +453,20 @@ export default function LiveTvView({
       ALL: allChannels.length,
       ES: channels.filter((c) => c.country === 'ES').length,
       DE: channels.filter((c) => c.country === 'DE').length,
+      ADULT: allChannels.filter(isAdultChannel).length,
       CUSTOM: customChannels.length,
     }),
-    [allChannels.length, channels, customChannels.length]
+    [allChannels, channels, customChannels.length]
   );
 
   const availableCategories = useMemo(() => {
     const map = new Map<string, number>();
     for (const ch of allChannels) {
-      if (countryFilter !== 'ALL' && ch.country !== countryFilter) continue;
+      if (countryFilter === 'ADULT') {
+        if (!isAdultChannel(ch)) continue;
+      } else if (countryFilter !== 'ALL' && ch.country !== countryFilter) {
+        continue;
+      }
       if (reachableOnly && reachableIdSet && ch.country !== 'CUSTOM' && !reachableIdSet.has(ch.id)) {
         continue;
       }
@@ -586,7 +597,11 @@ export default function LiveTvView({
     allChannels.forEach((c, idx) => indexMap.set(c.id, idx));
 
     const matched = allChannels.filter((ch) => {
-      if (countryFilter !== 'ALL' && ch.country !== countryFilter) return false;
+      if (countryFilter === 'ADULT') {
+        if (!isAdultChannel(ch)) return false;
+      } else if (countryFilter !== 'ALL' && ch.country !== countryFilter) {
+        return false;
+      }
       if (categoryFilter !== 'ALL' && ch.category !== categoryFilter) return false;
       if (reachableOnly && reachableIdSet && ch.country !== 'CUSTOM' && !reachableIdSet.has(ch.id)) {
         return false;
@@ -1136,10 +1151,10 @@ export default function LiveTvView({
               type="button"
               className="liveSlimBtn liveSlimBtn--wall"
               onClick={() => setWallOpen(true)}
-              aria-label="6er-Live-Wall öffnen"
-              title="6 Sender gleichzeitig als Live-Vorschau"
+              aria-label="8er-Live-Wall öffnen"
+              title="8 Sender gleichzeitig als Live-Vorschau"
             >
-              📺 6er
+              📺 8er
             </button>
             <button
               type="button"
@@ -1287,7 +1302,7 @@ export default function LiveTvView({
               className="favBar__wallBtn"
               onClick={() => setWallOpen(true)}
             >
-              📺 6er-Wall
+              📺 8er-Wall
             </button>
           </div>
           <div className="favBar__chips">
@@ -1397,6 +1412,18 @@ export default function LiveTvView({
                 >
                   🇩🇪 DE ({counts.DE})
                 </button>
+                {counts.ADULT > 0 && (
+                  <button
+                    type="button"
+                    className={`filterChip filterChip--adult ${countryFilter === 'ADULT' ? 'filterChip--active' : ''}`}
+                    onClick={() => {
+                      setCountryFilter('ADULT');
+                      setCategoryFilter('ALL');
+                    }}
+                  >
+                    🔞 18+ ({counts.ADULT})
+                  </button>
+                )}
                 {counts.CUSTOM > 0 && (
                   <button
                     type="button"
@@ -1458,7 +1485,7 @@ export default function LiveTvView({
               </div>
             </div>
 
-            {availableCategories.length > 1 && (
+            {countryFilter !== 'ADULT' && availableCategories.length > 1 && (
               <div className="tvGuideCatRow" role="group" aria-label="Kategorien filtern">
                 <button
                   type="button"
@@ -1480,14 +1507,7 @@ export default function LiveTvView({
               </div>
             )}
 
-            <input
-              type="search"
-              value={channelSearch}
-              onChange={(e) => setChannelSearch(e.target.value)}
-              placeholder="Sender oder laufende Sendung suchen (z. B. FBI, La 1, arte)…"
-              className="remoteSearchInput"
-              aria-label="Sender durchsuchen"
-            />
+
           </div>
 
           {channelsLoading ? (

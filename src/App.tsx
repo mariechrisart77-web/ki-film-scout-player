@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import './App.css';
 import './kinoflow.css';
-import type { CustomSource, FeedbackEntry, Film, PinScope, PlaybackProgressEntry, SortOption } from './model/film';
+import type { CustomSource, FeedbackEntry, Film, PlaybackProgressEntry, SortOption } from './model/film';
 import {
   loadLocalFeedback,
   saveLocalFeedbackEntry,
@@ -18,8 +18,6 @@ import {
   saveAutoplayPref,
   loadHideWatchedPref,
   saveHideWatchedPref,
-  loadPinSessionToken,
-  savePinSessionToken,
   fetchServerUserState,
   syncWatchedToggle,
   syncWatchedBulkAdd,
@@ -51,7 +49,7 @@ import {
 } from './lib/filmUtils';
 import FilmCard from './components/FilmCard';
 import FilmDetail from './components/FilmDetail';
-import PinModal from './components/PinModal';
+import FilmWallOverlay from './components/FilmWallOverlay';
 import LiveTvView from './components/LiveTvView';
 import ZappingView, { type ZapSourceMix } from './components/ZappingView';
 import SourcesView from './components/SourcesView';
@@ -65,12 +63,6 @@ interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
-
-const ADULT_MODES: { id: AdultMode; label: string }[] = [
-  { id: 'off', label: 'Aus' },
-  { id: 'all', label: 'Alle inkl. 18+' },
-  { id: 'only', label: 'Nur 18+' },
-];
 
 const SORT_OPTIONS: { id: SortOption; label: string }[] = [
   { id: 'recommended', label: 'Sortierung: Empfohlen' },
@@ -123,7 +115,8 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [genreFilter, setGenreFilter] = useState<string>('Alle');
   const [audioFilter, setAudioFilter] = useState<AudioFilter>('all');
-  const [adultMode, setAdultMode] = useState<AdultMode>('off');
+  const [adultMode, setAdultMode] = useState<AdultMode>('all');
+  const [filmWallOpen, setFilmWallOpen] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('recommended');
   const [watchlistOnly, setWatchlistOnly] = useState(false);
   const [hideWatched, setHideWatched] = useState<boolean>(() => loadHideWatchedPref());
@@ -147,12 +140,7 @@ export default function App() {
   const [zapInitialMix, setZapInitialMix] = useState<ZapSourceMix>('all');
   const [notionConfigured, setNotionConfigured] = useState(false);
 
-  // PIN state
-  const [pinConfigured, setPinConfigured] = useState(false);
-  const [pinScope, setPinScope] = useState<PinScope>('off');
-  const [pinUnlocked, setPinUnlocked] = useState<boolean>(() => Boolean(loadPinSessionToken()));
-  const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
-  const [pendingAdultMode, setPendingAdultMode] = useState<AdultMode | null>(null);
+
 
   // PWA install prompt
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -202,8 +190,7 @@ export default function App() {
 
     fetchServerUserState().then((serverState) => {
       if (!serverState) return;
-      setPinConfigured(serverState.pinConfigured);
-      setPinScope(serverState.pinScope);
+
 
       const localWatched = loadWatchedIds();
       const serverWatchedSet = new Set(serverState.watchedIds);
@@ -472,16 +459,7 @@ export default function App() {
     });
   }, []);
 
-  const changeAdultMode = useCallback(
-    (mode: AdultMode) => {
-      if (mode !== 'off' && pinConfigured && pinScope === 'adult' && !pinUnlocked) {
-        setPendingAdultMode(mode);
-        return;
-      }
-      applyAdultMode(mode);
-    },
-    [pinConfigured, pinScope, pinUnlocked, applyAdultMode]
-  );
+  const changeAdultMode = applyAdultMode;
 
   const adultCount = useMemo(() => films.filter((f) => f.adult).length, [films]);
 
@@ -703,31 +681,7 @@ export default function App() {
   );
 
   const ratedCount = Object.keys(feedbackMap).length;
-  const fullPlayerLocked = pinConfigured && pinScope === 'all' && !pinUnlocked;
 
-  if (fullPlayerLocked) {
-    return (
-      <div className="appShell">
-        <PinModal
-          mode="fullblock"
-          pinConfigured={pinConfigured}
-          pinScope={pinScope}
-          onConfigured={({ pinConfigured: nextCfg, pinScope: nextScope, token }) => {
-            setPinConfigured(nextCfg);
-            setPinScope(nextScope);
-            if (token) {
-              savePinSessionToken(token);
-              setPinUnlocked(true);
-            }
-          }}
-          onUnlocked={(token) => {
-            savePinSessionToken(token);
-            setPinUnlocked(true);
-          }}
-        />
-      </div>
-    );
-  }
 
   const continueWatchingFilms = useMemo(() => {
     return films
@@ -847,23 +801,7 @@ export default function App() {
               </button>
             )}
 
-            <button
-              type="button"
-              className={`adultHeaderBtn ${adultMode !== 'off' ? 'adultHeaderBtn--active' : ''}`}
-              onClick={() => changeAdultMode(adultMode === 'off' ? 'all' : 'off')}
-              title={adultMode === 'off' ? '18+-Bereich einblenden' : '18+-Bereich ausblenden'}
-            >
-              🔞{adultMode !== 'off' ? ' An' : ''}
-            </button>
 
-            <button
-              type="button"
-              className={`pinHeaderBtn ${pinConfigured ? 'pinHeaderBtn--active' : ''}`}
-              onClick={() => setPinSettingsOpen(true)}
-              title="PIN-Schutz & Handy-App (PWA)"
-            >
-              🔒 PIN{pinConfigured ? (pinScope === 'all' ? ' · Voll' : ' · 18+') : ''}
-            </button>
 
             <button
               type="button"
@@ -1145,23 +1083,27 @@ export default function App() {
                   </select>
 
                   {adultCount > 0 && (
-                    <div className="adultSwitch" role="group" aria-label="18+-Inhalte">
-                      <span className="adultSwitch__label">18+</span>
-                      {ADULT_MODES.map((m) => (
-                        <button
-                          key={m.id}
-                          type="button"
-                          className={`adultSwitch__btn ${
-                            adultMode === m.id ? 'adultSwitch__btn--active' : ''
-                          }`}
-                          onClick={() => changeAdultMode(m.id)}
-                        >
-                          {m.label}
-                          {m.id === 'only' ? ` (${adultCount})` : ''}
-                        </button>
-                      ))}
-                    </div>
+                    <button
+                      type="button"
+                      className={`filterPill filterPill--adult ${
+                        adultMode === 'only' ? 'filterPill--active' : ''
+                      }`}
+                      aria-pressed={adultMode === 'only'}
+                      onClick={() => changeAdultMode(adultMode === 'only' ? 'all' : 'only')}
+                    >
+                      🔞 18+ ({adultCount})
+                    </button>
                   )}
+
+                  <button
+                    type="button"
+                    className="filmWallBtn"
+                    onClick={() => setFilmWallOpen(true)}
+                    aria-label="8er-Film-Wall öffnen"
+                    title="8 Filme gleichzeitig als Kachel-Übersicht"
+                  >
+                    🎬 8er-Wall
+                  </button>
                 </div>
               </div>
             </section>
@@ -1169,9 +1111,17 @@ export default function App() {
             <div className="resultsHeader">
               <span className="resultsCount">
                 {filteredFilms.length} {filteredFilms.length === 1 ? 'Titel' : 'Titel'}
+                {adultMode === 'only' ? ' · 🔞 18+' : ''}
                 {watchlistOnly ? ' auf deiner Merkliste' : ''}
                 {hideWatched ? ' (gesehene ausgeblendet)' : ''}
               </span>
+              <button
+                type="button"
+                className="filmWallBtn filmWallBtn--compact"
+                onClick={() => setFilmWallOpen(true)}
+              >
+                🎬 8er-Wall
+              </button>
             </div>
 
             {filteredFilms.length === 0 ? (
@@ -1287,47 +1237,20 @@ export default function App() {
         </button>
       </nav>
 
-      {pinSettingsOpen && (
-        <PinModal
-          mode="settings"
-          pinConfigured={pinConfigured}
-          pinScope={pinScope}
-          canInstallPwa={Boolean(installPrompt)}
-          isStandalone={isStandalone}
-          onInstallPwa={handleInstallPwa}
-          onClose={() => setPinSettingsOpen(false)}
-          onConfigured={({ pinConfigured: nextCfg, pinScope: nextScope, token }) => {
-            setPinConfigured(nextCfg);
-            setPinScope(nextScope);
-            if (token) {
-              savePinSessionToken(token);
-              setPinUnlocked(true);
-            }
-            if (nextScope === 'off') {
-              setPinUnlocked(true);
-            }
-          }}
-          onUnlocked={(token) => {
-            savePinSessionToken(token);
-            setPinUnlocked(true);
-          }}
-        />
-      )}
-
-      {pendingAdultMode && (
-        <PinModal
-          mode="unlock"
-          pinConfigured={pinConfigured}
-          pinScope={pinScope}
-          unlockReason="Gib deine PIN ein, um den 18+-Bereich für diese Sitzung freizuschalten."
-          onClose={() => setPendingAdultMode(null)}
-          onConfigured={() => {}}
-          onUnlocked={(token) => {
-            savePinSessionToken(token);
-            setPinUnlocked(true);
-            applyAdultMode(pendingAdultMode);
-            setPendingAdultMode(null);
-          }}
+      {filmWallOpen && (
+        <FilmWallOverlay
+          films={films}
+          initialFilter={
+            adultMode === 'only'
+              ? 'ADULT'
+              : audioFilter === 'ES'
+              ? 'ES'
+              : audioFilter === 'DE'
+              ? 'DE'
+              : 'ALL'
+          }
+          onSelectFilm={(film) => handleSelectFilm(film, true)}
+          onClose={() => setFilmWallOpen(false)}
         />
       )}
     </div>
