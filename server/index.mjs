@@ -15,6 +15,7 @@ import {
   scanLiveTvChannels,
   fetchExternalM3u,
 } from './liveTv.mjs';
+import { fetchNsfwVideos } from './nsfw.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1235,6 +1236,27 @@ app.get('/api/captions', async (req, res) => {
     return res.json(data);
   } catch {
     return res.json({ ok: true, videoId: v, lang, available: false, cues: [] });
+  }
+});
+
+app.get('/api/nsfw/videos', async (req, res) => {
+  try {
+    const category = typeof req.query.category === 'string' ? req.query.category : '4k';
+    const q = typeof req.query.q === 'string' ? req.query.q : '';
+    const page = typeof req.query.page === 'string' ? req.query.page : '1';
+    const data = await fetchNsfwVideos({ category, q, page });
+    res.setHeader('Cache-Control', 'public, max-age=120');
+    return res.json(data);
+  } catch (err) {
+    console.error('Failed to fetch NSFW videos:', err);
+    return res.status(502).json({
+      items: [],
+      page: 1,
+      hasMore: false,
+      totalFiltered: 0,
+      category: '4k',
+      error: 'Videos konnten gerade nicht geladen werden.',
+    });
   }
 });
 
