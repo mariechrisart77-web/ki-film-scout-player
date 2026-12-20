@@ -859,7 +859,7 @@ app.get('/api/live-tv/dmax-epg', async (_req, res) => {
       next: null,
       upcoming: [],
       matchedAlertsNow: [],
-      fallbackUrl: 'https://dmax.marca.com/programacion',
+      fallbackUrl: 'https://tivify.tv/inicio',
       error: 'EPG konnte nicht geladen werden.',
     });
   }

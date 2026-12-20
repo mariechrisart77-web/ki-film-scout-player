@@ -236,7 +236,7 @@ export async function getDmaxEpg(alerts) {
       next,
       upcoming,
       matchedAlertsNow,
-      fallbackUrl: 'https://dmax.marca.com/programacion',
+      fallbackUrl: 'https://tivify.tv/inicio',
     };
   } catch (err) {
     console.error('DMAX EPG fetch failed:', err?.message || err);
@@ -249,7 +249,7 @@ export async function getDmaxEpg(alerts) {
       next: null,
       upcoming: [],
       matchedAlertsNow: [],
-      fallbackUrl: 'https://dmax.marca.com/programacion',
+      fallbackUrl: 'https://tivify.tv/inicio',
       error: 'EPG-Quelle momentan nicht erreichbar.',
     };
   }
@@ -361,6 +361,81 @@ function parseM3uPlaylist(text, country) {
   return items;
 }
 
+
+const PLUTO_ES_CRIME_CHANNELS = [
+  {
+    id: 'es-pluto-unidad-investigacion',
+    plutoId: '61bb2814ac085a00074309a6',
+    name: 'Unidad de investigación',
+    logo: 'https://images.pluto.tv/channels/61bb2814ac085a00074309a6/colorLogoPNG.png',
+    webUrl: 'https://pluto.tv/es/live-tv/unidad-de-investigacion',
+  },
+  {
+    id: 'es-pluto-true-crime',
+    plutoId: '64a3f200f238ce0008d47247',
+    name: 'Pluto TV True Crime',
+    logo: 'https://images.pluto.tv/channels/64a3f200f238ce0008d47247/colorLogoPNG.png',
+    webUrl: 'https://pluto.tv/es/live-tv/pluto-tv-true-crime-es',
+  },
+  {
+    id: 'es-pluto-archivos-forenses',
+    plutoId: '5f984f4a09e92d0007d74647',
+    name: 'Archivos Forenses',
+    logo: 'https://images.pluto.tv/channels/5f984f4a09e92d0007d74647/colorLogoPNG_1763542909820.png',
+    webUrl: 'https://pluto.tv/es/live-tv/archivos-forenses',
+  },
+  {
+    id: 'es-pluto-crimen-historia',
+    plutoId: '64ddcbb14c5ed80008fad416',
+    name: 'Crimen & Historia',
+    logo: 'https://images.pluto.tv/channels/64ddcbb14c5ed80008fad416/colorLogoPNG.png',
+    webUrl: 'https://pluto.tv/es/live-tv/crimen-and-historia',
+  },
+  {
+    id: 'es-pluto-archivos-fbi',
+    plutoId: '5f1acbed25948a0007ffbe65',
+    name: 'Los archivos del FBI',
+    logo: 'https://images.pluto.tv/channels/5f1acbed25948a0007ffbe65/colorLogoPNG.png',
+    webUrl: 'https://pluto.tv/es/live-tv/los-archivos-del-fbi',
+  },
+  {
+    id: 'es-pluto-nuevos-detectives',
+    plutoId: '5f1acba0d1f6340007db8843',
+    name: 'Los nuevos detectives',
+    logo: 'https://images.pluto.tv/channels/5f1acba0d1f6340007db8843/colorLogoPNG.png',
+    webUrl: 'https://pluto.tv/es/live-tv/los-nuevos-detectives',
+  },
+  {
+    id: 'es-pluto-cops',
+    plutoId: '6554bd45aa9ffb00088e5589',
+    name: 'COPS (Pluto ES)',
+    logo: 'https://images.pluto.tv/channels/6554bd45aa9ffb00088e5589/colorLogoPNG.png',
+    webUrl: 'https://pluto.tv/es/live-tv/cops-es',
+  },
+  {
+    id: 'es-pluto-el-comisario',
+    plutoId: '60c343007bcabe0007242aa6',
+    name: 'El Comisario',
+    logo: 'https://images.pluto.tv/channels/60c343007bcabe0007242aa6/colorLogoPNG.png',
+    webUrl: 'https://pluto.tv/es/live-tv/el-comisario',
+  },
+];
+
+function buildPlutoEsCrimeChannels() {
+  const sid = 'b9e2b4b1-4b2c-4f2d-9c3d-1234567890ab';
+  const did = 'a1c2d3e4-5f6a-4b7c-8d9e-0987654321fe';
+  return PLUTO_ES_CRIME_CHANNELS.map((c) => ({
+    id: c.id,
+    name: c.name,
+    country: 'ES',
+    category: 'Crime & Polizei',
+    logo: c.logo,
+    streamUrl: `https://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/${c.plutoId}/master.m3u8?appName=web&appVersion=unknown&clientTime=0&deviceDNT=0&deviceId=${did}&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false&sid=${sid}`,
+    webUrl: c.webUrl,
+    source: 'Pluto TV ES',
+  }));
+}
+
 async function fetchSpanishChannels() {
   const resp = await fetch('https://www.tdtchannels.com/lists/tv.json', {
     headers: { 'User-Agent': 'KI-Film-Scout-Player/1.0' },
@@ -413,7 +488,8 @@ async function fetchSpanishChannels() {
   }
 
   candidates.sort((a, b) => b.score - a.score || a.channel.name.localeCompare(b.channel.name, 'es'));
-  return candidates.slice(0, 38).map((c) => c.channel);
+  const tdtTop = candidates.slice(0, 36).map((c) => c.channel);
+  return [...buildPlutoEsCrimeChannels(), ...tdtTop];
 }
 
 async function fetchGermanChannels() {

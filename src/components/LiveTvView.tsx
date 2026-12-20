@@ -27,6 +27,7 @@ import {
   saveLocalAlerts,
 } from '../lib/liveTvStore';
 import SmartPlayer from './SmartPlayer';
+import LivePreviewCard from './LivePreviewCard';
 
 type CountryFilter = 'ALL' | ChannelCountry;
 type RemoteSubTab = 'channels' | 'dmax' | 'alerts' | 'm3u';
@@ -98,6 +99,7 @@ export default function LiveTvView({
 
   // Top unified inline player state
   const [nowPlaying, setNowPlaying] = useState<NowPlaying | null>(null);
+  const [previewChannel, setPreviewChannel] = useState<LiveChannel | null>(null);
   const [failedChannelIds, setFailedChannelIds] = useState<string[]>([]);
   const [remoteToast, setRemoteToast] = useState<string | null>(null);
   const autoSkipStreakRef = useRef(0);
@@ -225,7 +227,7 @@ export default function LiveTvView({
           next: null,
           upcoming: [],
           matchedAlertsNow: [],
-          fallbackUrl: 'https://dmax.marca.com/programacion',
+          fallbackUrl: 'https://tivify.tv/inicio',
           error: 'EPG konnte nicht geladen werden.',
         });
       } finally {
@@ -361,6 +363,7 @@ export default function LiveTvView({
   }, [filteredChannels, allChannels]);
 
   const handleSelectChannel = useCallback((ch: LiveChannel, shouldScroll = true) => {
+    setPreviewChannel((prev) => (prev?.id === ch.id ? null : prev));
     autoSkipStreakRef.current = 0;
     setNowPlaying({ kind: 'channel', channel: ch });
     saveLastChannelId(ch.id);
@@ -719,6 +722,11 @@ export default function LiveTvView({
     setM3uFeedback({ type: 'ok', text: 'Eigene M3U-Liste geleert.' });
   };
 
+  const plutoCrimeChannels = useMemo(
+    () => allChannels.filter((ch) => ch.source === 'Pluto TV ES' || ch.category === 'Crime & Polizei'),
+    [allChannels]
+  );
+
   const enabledAlertsCount = alerts.filter((a) => a.enabled).length;
   const visibleUpcoming = showAllUpcoming
     ? epg?.upcoming || []
@@ -854,6 +862,19 @@ export default function LiveTvView({
           </button>
         </div>
       </section>
+
+      {/* 2b. PORTRAIT LIVE-VORSCHAU (MUTED SECOND CHANNEL BELOW MAIN PLAYER) */}
+      {previewChannel && (
+        <LivePreviewCard
+          channel={previewChannel}
+          onSwitch={() => {
+            const target = previewChannel;
+            setPreviewChannel(null);
+            handleSelectChannel(target, true);
+          }}
+          onClose={() => setPreviewChannel(null)}
+        />
+      )}
 
       {/* 3. CLEAN 4-PILL SUB-TAB BAR — ONLY ONE PANEL OPEN AT A TIME */}
       <nav className="remoteSubTabs" aria-label="Live-TV Bereiche">
@@ -996,6 +1017,20 @@ export default function LiveTvView({
                       </span>
                       <span className="remoteChBtn__play">{isSelected ? '●' : '▶'}</span>
                     </button>
+                    {!isSelected && (
+                      <button
+                        type="button"
+                        className={`remoteChPreviewBtn ${previewChannel?.id === ch.id ? 'remoteChPreviewBtn--active' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPreviewChannel((prev) => (prev?.id === ch.id ? null : ch));
+                        }}
+                        aria-label={`${ch.name} als stumme Vorschau öffnen`}
+                        title="Stumme Live-Vorschau unter dem Player"
+                      >
+                        👁 Vorschau
+                      </button>
+                    )}
                     {ch.country === 'CUSTOM' && (
                       <button
                         type="button"
@@ -1015,9 +1050,84 @@ export default function LiveTvView({
         </section>
       )}
 
-      {/* PANEL B: DMAX & POLIZEI (INLINE EPISODES + COMPACT EPG) */}
+      {/* PANEL B: DMAX & POLIZEI (TIVIFY LIVE + PLUTO CRIME LIVE + INLINE EPISODES + EPG) */}
       {subTab === 'dmax' && (
         <section className="remotePanel" aria-label="DMAX und Polizei-Folgen">
+          <div className="dmaxTivifyBar">
+            <div className="dmaxTivifyBar__text">
+              <strong>📺 DMAX España Live</strong>
+              <span>Offizieller Gratis-Livestream (Free-Account) · inkl. iPhone-PiP in der App</span>
+            </div>
+            <div className="dmaxTivifyBar__actions">
+              <a
+                href="https://tivify.tv/inicio"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="dmaxTivifyBar__primary"
+              >
+                📺 DMAX Live (Tivify Free) ↗
+              </a>
+              <a
+                href="https://apps.apple.com/es/app/tivify-tv/id1517127957"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="dmaxTivifyBar__app"
+              >
+                📱 Tivify iPhone-App ↗
+              </a>
+            </div>
+          </div>
+
+          {plutoCrimeChannels.length > 0 && (
+            <div className="plutoCrimeBox">
+              <div className="plutoCrimeBox__head">
+                <h3 className="plutoCrimeBox__title">🚨 Spanische Polizei- &amp; Crime-Livestreams (Pluto TV ES)</h3>
+                <span className="plutoCrimeBox__sub">Direkt im Player abspielbar · ohne Login</span>
+              </div>
+              <div className="plutoCrimeGrid">
+                {plutoCrimeChannels.map((ch) => {
+                  const isSelected = nowPlaying?.kind === 'channel' && nowPlaying.channel.id === ch.id;
+                  const isPrev = previewChannel?.id === ch.id;
+                  return (
+                    <div key={ch.id} className="remoteChItemWrap">
+                      <button
+                        type="button"
+                        className={`remoteChBtn ${isSelected ? 'remoteChBtn--active' : ''}`}
+                        onClick={() => handleSelectChannel(ch, true)}
+                      >
+                        <span className="remoteChBtn__logoWrap">
+                          {ch.logo ? (
+                            <img src={ch.logo} alt="" className="remoteChBtn__logo" loading="lazy" />
+                          ) : (
+                            <span className="remoteChBtn__flag">🇪🇸</span>
+                          )}
+                        </span>
+                        <span className="remoteChBtn__meta">
+                          <span className="remoteChBtn__name">{ch.name}</span>
+                          <span className="remoteChBtn__sub">🇪🇸 Pluto TV · Live</span>
+                        </span>
+                        <span className="remoteChBtn__play">{isSelected ? '●' : '▶'}</span>
+                      </button>
+                      {!isSelected && (
+                        <button
+                          type="button"
+                          className={`remoteChPreviewBtn ${isPrev ? 'remoteChPreviewBtn--active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPreviewChannel((prev) => (prev?.id === ch.id ? null : ch));
+                          }}
+                          title="Stumme Live-Vorschau unter dem Player"
+                        >
+                          👁 Vorschau
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="remotePanel__head">
             <div>
               <h2 className="remotePanel__title">🚓 DMAX Fuerzas de Seguridad</h2>
@@ -1193,14 +1303,23 @@ export default function LiveTvView({
             )}
 
             <p className="remoteDmaxNote">
-              Hinweis: DMAX España sperrt direkte Video-Einbettung. Offizieller Livestream ohne Login im Browser:{' '}
+              DMAX España hat den alten Web-Direktstream eingestellt. Live läuft DMAX kostenlos über{' '}
               <a
-                href="https://dmax.marca.com/en-directo"
+                href="https://tivify.tv/inicio"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                dmax.marca.com/en-directo ↗
+                📺 DMAX Live (Tivify Free) ↗
+              </a>{' '}
+              oder die{' '}
+              <a
+                href="https://apps.apple.com/es/app/tivify-tv/id1517127957"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Tivify iPhone-App ↗
               </a>
+              .
             </p>
           </div>
         </section>

@@ -90,14 +90,34 @@ export default function SmartPlayer({
   const [hlsCueText, setHlsCueText] = useState<string>('');
   const [hlsHasTextTrack, setHlsHasTextTrack] = useState<boolean>(false);
 
-  // System PiP support
-  const [canSystemPip, setCanSystemPip] = useState<boolean>(false);
+  // System PiP feedback toast
+  const [pipNote, setPipNote] = useState<string | null>(null);
+  const pipNoteTimerRef = useRef<number | null>(null);
+  const showPipNote = useCallback((msg: string) => {
+    setPipNote(msg);
+    if (pipNoteTimerRef.current !== null) {
+      window.clearTimeout(pipNoteTimerRef.current);
+    }
+    pipNoteTimerRef.current = window.setTimeout(() => {
+      setPipNote(null);
+      pipNoteTimerRef.current = null;
+    }, 4200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (pipNoteTimerRef.current !== null) {
+        window.clearTimeout(pipNoteTimerRef.current);
+      }
+    };
+  }, []);
 
   // Draggable Mini-Player state
   const [isMini, setIsMini] = useState<boolean>(false);
   const [miniPos, setMiniPos] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{
-    pointerId: number;
+    pointerId: number | null;
+    isTouch: boolean;
     startX: number;
     startY: number;
     origX: number;
@@ -106,6 +126,7 @@ export default function SmartPlayer({
     height: number;
   } | null>(null);
   const miniWrapRef = useRef<HTMLDivElement | null>(null);
+  const miniBarRef = useRef<HTMLDivElement | null>(null);
 
   // Reset mini mode if parent signals another player took over
   useEffect(() => {
@@ -178,14 +199,16 @@ export default function SmartPlayer({
     return () => window.removeEventListener('resize', onResize);
   }, [isMini, clampMiniPos, getDefaultMiniPos]);
 
-  // Pointer drag handlers for mini-player header
+  // Pointer drag handlers for mini-player header (mouse / desktop / stylus)
   const onDragPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') return; // Handled by native non-passive touch listeners for iOS Safari
     if ((e.target as HTMLElement).closest('button')) return;
     const el = miniWrapRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
     dragRef.current = {
       pointerId: e.pointerId,
+      isTouch: false,
       startX: e.clientX,
       startY: e.clientY,
       origX: rect.left,
@@ -193,13 +216,17 @@ export default function SmartPlayer({
       width: rect.width,
       height: rect.height,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
     e.preventDefault();
   };
 
   const onDragPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
-    if (!d || d.pointerId !== e.pointerId) return;
+    if (!d || d.isTouch || d.pointerId !== e.pointerId) return;
     const next = clampMiniPos(
       d.origX + (e.clientX - d.startX),
       d.origY + (e.clientY - d.startY),
@@ -211,7 +238,7 @@ export default function SmartPlayer({
 
   const onDragPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
-    if (!d || d.pointerId !== e.pointerId) return;
+    if (!d || d.isTouch || d.pointerId !== e.pointerId) return;
     dragRef.current = null;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
@@ -219,6 +246,64 @@ export default function SmartPlayer({
       // ignore
     }
   };
+
+  // Native non-passive touch listeners on mini-player drag bar so iOS Safari never scrolls during drag
+  useEffect(() => {
+    if (!isMini) return;
+    const bar = miniBarRef.current;
+    if (!bar) return;
+
+    const handleTouchStart = (e: TouchEvent) => {
+      if ((e.target as HTMLElement)?.closest('button')) return;
+      const touch = e.touches[0];
+      const el = miniWrapRef.current;
+      if (!touch || !el) return;
+      const rect = el.getBoundingClientRect();
+      dragRef.current = {
+        pointerId: null,
+        isTouch: true,
+        startX: touch.clientX,
+        startY: touch.clientY,
+        origX: rect.left,
+        origY: rect.top,
+        width: rect.width,
+        height: rect.height,
+      };
+      e.preventDefault();
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      const d = dragRef.current;
+      const touch = e.touches[0];
+      if (!d || !d.isTouch || !touch) return;
+      e.preventDefault();
+      const next = clampMiniPos(
+        d.origX + (touch.clientX - d.startX),
+        d.origY + (touch.clientY - d.startY),
+        d.width,
+        d.height
+      );
+      setMiniPos(next);
+    };
+
+    const handleTouchEnd = () => {
+      if (dragRef.current?.isTouch) {
+        dragRef.current = null;
+      }
+    };
+
+    bar.addEventListener('touchstart', handleTouchStart, { passive: false });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('touchend', handleTouchEnd);
+    window.addEventListener('touchcancel', handleTouchEnd);
+
+    return () => {
+      bar.removeEventListener('touchstart', handleTouchStart);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('touchend', handleTouchEnd);
+      window.removeEventListener('touchcancel', handleTouchEnd);
+    };
+  }, [isMini, clampMiniPos]);
 
   // =========================================================================
   // 1. YOUTUBE IFRAME API LIFECYCLE
@@ -405,14 +490,7 @@ export default function SmartPlayer({
     setHlsCueText('');
     setHlsHasTextTrack(false);
 
-    // Check native System PiP capability
-    const checkPip = () => {
-      const webkitPip = typeof video.webkitSupportsPresentationMode === 'function'
-        && video.webkitSupportsPresentationMode('picture-in-picture');
-      const stdPip = Boolean(document.pictureInPictureEnabled && !video.disablePictureInPicture);
-      setCanSystemPip(Boolean(webkitPip || stdPip));
-    };
-    checkPip();
+
 
     const clearTimer = () => {
       if (startupTimer !== null) {
@@ -426,7 +504,6 @@ export default function SmartPlayer({
       settled = true;
       clearTimer();
       setHlsStatus('playing');
-      checkPip();
       onPlayingRef.current?.();
     };
 
@@ -450,7 +527,6 @@ export default function SmartPlayer({
     video.addEventListener('playing', onVideoPlaying);
     video.addEventListener('canplay', onCanPlay);
     video.addEventListener('error', onVideoError);
-    video.addEventListener('loadedmetadata', checkPip);
 
     if (startupTimeoutMs > 0) {
       startupTimer = window.setTimeout(() => {
@@ -463,7 +539,19 @@ export default function SmartPlayer({
       }, startupTimeoutMs);
     }
 
-    if (Hls.isSupported()) {
+    // Prefer native Apple HLS on iOS/Safari FIRST (iOS 17.1+ reports Hls.isSupported()=true via ManagedMediaSource,
+    // but native HLS is required for smooth iOS System-PiP and CORS-free playback of Pluto TV ES streams!)
+    const supportsNativeHls = Boolean(
+      video.canPlayType('application/vnd.apple.mpegurl') ||
+        video.canPlayType('application/x-mpegURL')
+    );
+
+    if (supportsNativeHls) {
+      video.src = channel.streamUrl;
+      video.play().catch(() => {
+        markPlaying();
+      });
+    } else if (Hls.isSupported()) {
       hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
@@ -483,18 +571,13 @@ export default function SmartPlayer({
         if (data.fatal && !cancelled) {
           const msg =
             data.type === Hls.ErrorTypes.NETWORK_ERROR
-              ? 'Stream blockiert den direkten Browser-Zugriff (CORS/Geo-Sperre) oder ist gerade offline.'
-              : 'Stream-Format konnte im Browser nicht dekodiert werden.';
+              ? 'Stream konnte nicht geladen werden (Sender offline, CORS-Schutz oder Geo-Sperre).'
+              : 'Stream-Wiedergabefehler im Browser.';
           hls?.destroy();
           hls = null;
           hlsRef.current = null;
           markError(msg);
         }
-      });
-    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-      video.src = channel.streamUrl;
-      video.play().catch(() => {
-        markPlaying();
       });
     } else {
       markError('Dein Browser unterstützt kein direktes HLS-Streaming.');
@@ -506,7 +589,6 @@ export default function SmartPlayer({
       video.removeEventListener('playing', onVideoPlaying);
       video.removeEventListener('canplay', onCanPlay);
       video.removeEventListener('error', onVideoError);
-      video.removeEventListener('loadedmetadata', checkPip);
       if (hls) {
         hls.destroy();
       }
@@ -676,21 +758,34 @@ export default function SmartPlayer({
     v.play().catch(() => {});
   };
 
-  const handleSystemPip = async () => {
+  const handleSystemPip = () => {
     const v = videoRef.current;
     if (!v) return;
+    if (v.readyState < 1) {
+      showPipNote('Stream erst kurz starten, dann System-PiP tippen.');
+      v.play().catch(() => {});
+      return;
+    }
     try {
-      if (typeof v.webkitSetPresentationMode === 'function' && v.webkitSupportsPresentationMode?.('picture-in-picture')) {
-        v.webkitSetPresentationMode(
-          v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture'
-        );
-      } else if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
-      } else if (typeof v.requestPictureInPicture === 'function') {
-        await v.requestPictureInPicture();
+      if (typeof v.webkitSetPresentationMode === 'function') {
+        const nextMode =
+          v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture';
+        v.webkitSetPresentationMode(nextMode);
+        return;
       }
+      if (document.pictureInPictureElement) {
+        document.exitPictureInPicture().catch(() => {});
+        return;
+      }
+      if (typeof v.requestPictureInPicture === 'function') {
+        v.requestPictureInPicture().catch(() => {
+          showPipNote('System-PiP vom Browser blockiert – nutze „⧉ Mini / PiP“.');
+        });
+        return;
+      }
+      showPipNote('System-PiP wird hier nicht unterstützt – nutze „⧉ Mini / PiP“.');
     } catch {
-      // ignore user-gesture / browser errors
+      showPipNote('Stream kurz abspielen oder „⧉ Mini / PiP“ verwenden.');
     }
   };
 
@@ -736,6 +831,7 @@ export default function SmartPlayer({
       >
         {isMini && (
           <div
+            ref={miniBarRef}
             className="kfMiniBar"
             onPointerDown={onDragPointerDown}
             onPointerMove={onDragPointerMove}
@@ -743,16 +839,16 @@ export default function SmartPlayer({
             onPointerCancel={onDragPointerUp}
             title="Ziehen zum Verschieben"
           >
-            <span className="kfMiniBar__grip" aria-hidden="true">⋮⋮</span>
+            <span className="kfMiniBar__grip" aria-hidden="true">⋮⋮ Ziehen</span>
             <span className="kfMiniBar__title">{title}</span>
             <button
               type="button"
-              className="kfMiniBar__btn"
+              className="kfMiniBar__btn kfMiniBar__btn--expand"
               onClick={handleExpandMini}
               aria-label="Vergrößern"
               title="Groß anzeigen"
             >
-              ⤢
+              ⤢ Groß
             </button>
             <button
               type="button"
@@ -780,6 +876,7 @@ export default function SmartPlayer({
                 playsInline
                 autoPlay
                 webkit-playsinline="true"
+                x-webkit-airplay="allow"
               />
               {hlsStatus === 'loading' && (
                 <div className="livePlayerCard__overlay">
@@ -885,18 +982,23 @@ export default function SmartPlayer({
                 ⧉ Mini / PiP
               </button>
 
-              {kind === 'hls' && canSystemPip && (
+              {kind === 'hls' && (
                 <button
                   type="button"
-                  className="kfCtrlBtn"
+                  className="kfCtrlBtn kfCtrlBtn--syspip"
                   onClick={handleSystemPip}
-                  title="System Bild-im-Bild (iOS / Browser)"
+                  title="System Bild-im-Bild (iPhone / Browser)"
                 >
                   📺 System-PiP
                 </button>
               )}
             </div>
           </div>
+          {pipNote && (
+            <div className="kfPipNote" role="status">
+              ℹ️ {pipNote}
+            </div>
+          )}
 
           {canControlPlayback && (
             <div className="kfControlBar__row kfControlBar__row--subs">

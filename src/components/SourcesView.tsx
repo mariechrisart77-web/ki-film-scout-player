@@ -43,11 +43,19 @@ const STARTER_SOURCES: StarterSource[] = [
   },
   {
     id: 'tivify-free',
-    name: 'Tivify Free (DMAX Live & TDT)',
+    name: 'DMAX Live (Tivify Free)',
     url: 'https://tivify.tv/inicio',
     badge: '📺 Live-TV · ES',
-    description: 'Spanisches Free-TV inkl. DMAX Live-Stream im Browser oder per iOS-App.',
-    icon: '📡',
+    description: 'Kostenloses spanisches Free-TV inkl. DMAX España Live-Stream im Browser (Gratis-Account).',
+    icon: '📺',
+  },
+  {
+    id: 'tivify-ios',
+    name: 'Tivify iPhone-App (mit iOS-PiP)',
+    url: 'https://apps.apple.com/es/app/tivify-tv/id1517127957',
+    badge: '📱 iOS App · Gratis',
+    description: 'Offizielle Tivify-App fürs iPhone – ideal für DMAX Live mit nativem iOS Bild-im-Bild.',
+    icon: '📱',
   },
 ];
 

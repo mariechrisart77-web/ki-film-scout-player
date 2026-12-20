@@ -798,20 +798,20 @@ export default function ZappingView({
                 </p>
                 <div className="zapDmaxLiveStage__btns">
                   <a
-                    href="https://dmax.marca.com/en-directo"
+                    href="https://tivify.tv/inicio"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="primaryCta"
                   >
-                    ▶ DMAX En Directo öffnen ↗
+                    📺 DMAX Live (Tivify Free) ↗
                   </a>
                   <a
-                    href="https://dmax.marca.com/"
+                    href="https://apps.apple.com/es/app/tivify-tv/id1517127957"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="liveSecondaryBtn"
                   >
-                    Mediathek ↗
+                    📱 Tivify iPhone-App ↗
                   </a>
                 </div>
               </div>
