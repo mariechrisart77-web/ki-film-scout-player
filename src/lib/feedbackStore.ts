@@ -16,15 +16,45 @@ export function loadLocalFeedback(): Record<string, FeedbackEntry> {
   }
 }
 
-export function saveLocalFeedbackEntry(entry: FeedbackEntry): Record<string, FeedbackEntry> {
-  const current = loadLocalFeedback();
-  const next = { ...current, [entry.filmId]: entry };
+export function saveLocalFeedbackMap(map: Record<string, FeedbackEntry>): Record<string, FeedbackEntry> {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(map));
   } catch {
     // Ignore storage quota errors
   }
-  return next;
+  return map;
+}
+
+export function saveLocalFeedbackEntry(entry: FeedbackEntry): Record<string, FeedbackEntry> {
+  const current = loadLocalFeedback();
+  const next = { ...current, [entry.filmId]: entry };
+  return saveLocalFeedbackMap(next);
+}
+
+export async function fetchServerFeedbackMap(
+  localMap: Record<string, FeedbackEntry>
+): Promise<Record<string, FeedbackEntry>> {
+  try {
+    const res = await fetch('/api/feedback', { cache: 'no-cache' });
+    if (!res.ok) return localMap;
+    const serverEntries = (await res.json()) as FeedbackEntry[];
+    if (!Array.isArray(serverEntries) || serverEntries.length === 0) {
+      return localMap;
+    }
+    const merged: Record<string, FeedbackEntry> = { ...localMap };
+    // Server entries are sorted newest-first, so iterate oldest-to-newest to keep latest per filmId
+    for (let i = serverEntries.length - 1; i >= 0; i -= 1) {
+      const item = serverEntries[i];
+      if (!item || !item.filmId) continue;
+      const existing = merged[item.filmId];
+      if (!existing || (item.createdAt && (!existing.createdAt || item.createdAt >= existing.createdAt))) {
+        merged[item.filmId] = item;
+      }
+    }
+    return saveLocalFeedbackMap(merged);
+  } catch {
+    return localMap;
+  }
 }
 
 export async function exportFeedbackJson(localMap: Record<string, FeedbackEntry>): Promise<void> {

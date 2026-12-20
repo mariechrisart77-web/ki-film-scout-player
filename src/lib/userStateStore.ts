@@ -1,0 +1,159 @@
+import type { UserStateResponse } from '../model/film';
+
+const WATCHLIST_KEY = 'ki-film-scout-watchlist-v1';
+const AUTOPLAY_KEY = 'ki-film-scout-autoplay-v1';
+const HIDE_WATCHED_KEY = 'ki-film-scout-hide-watched-v1';
+const PIN_TOKEN_KEY = 'ki-film-scout-pin-token-v1';
+
+export function loadLocalWatchlistIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(WATCHLIST_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalWatchlistIds(ids: string[]): string[] {
+  const unique = Array.from(new Set(ids));
+  try {
+    window.localStorage.setItem(WATCHLIST_KEY, JSON.stringify(unique));
+  } catch {
+    // ignore quota errors
+  }
+  return unique;
+}
+
+export function loadAutoplayPref(): boolean {
+  try {
+    return window.localStorage.getItem(AUTOPLAY_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveAutoplayPref(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(AUTOPLAY_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore
+  }
+}
+
+export function loadHideWatchedPref(): boolean {
+  try {
+    return window.localStorage.getItem(HIDE_WATCHED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function saveHideWatchedPref(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(HIDE_WATCHED_KEY, enabled ? 'true' : 'false');
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPinSessionToken(): string | null {
+  try {
+    return window.sessionStorage.getItem(PIN_TOKEN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function savePinSessionToken(token: string | null): void {
+  try {
+    if (token) {
+      window.sessionStorage.setItem(PIN_TOKEN_KEY, token);
+    } else {
+      window.sessionStorage.removeItem(PIN_TOKEN_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchServerUserState(): Promise<UserStateResponse | null> {
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as UserStateResponse;
+    if (!data || typeof data !== 'object') return null;
+    return {
+      watchedIds: Array.isArray(data.watchedIds) ? data.watchedIds : [],
+      watchlistIds: Array.isArray(data.watchlistIds) ? data.watchlistIds : [],
+      pinConfigured: Boolean(data.pinConfigured),
+      pinScope: data.pinScope === 'adult' || data.pinScope === 'all' ? data.pinScope : 'off',
+      updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function syncWatchedToggle(filmId: string, watched: boolean): Promise<string[] | null> {
+  try {
+    const res = await fetch('/api/state/watched', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filmId, watched }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; watchedIds?: string[] };
+    return Array.isArray(data.watchedIds) ? data.watchedIds : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncWatchedBulkAdd(addIds: string[]): Promise<string[] | null> {
+  if (addIds.length === 0) return null;
+  try {
+    const res = await fetch('/api/state/watched', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ addIds }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; watchedIds?: string[] };
+    return Array.isArray(data.watchedIds) ? data.watchedIds : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncWatchlistToggle(filmId: string, saved: boolean): Promise<string[] | null> {
+  try {
+    const res = await fetch('/api/state/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filmId, saved }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; watchlistIds?: string[] };
+    return Array.isArray(data.watchlistIds) ? data.watchlistIds : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncWatchlistBulkAdd(addIds: string[]): Promise<string[] | null> {
+  if (addIds.length === 0) return null;
+  try {
+    const res = await fetch('/api/state/watchlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ addIds }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; watchlistIds?: string[] };
+    return Array.isArray(data.watchlistIds) ? data.watchlistIds : null;
+  } catch {
+    return null;
+  }
+}

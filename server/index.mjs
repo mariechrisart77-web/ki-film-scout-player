@@ -12,6 +12,7 @@ const FILMS_PATH = path.join(DATA_DIR, 'films.json');
 const QUEUE_PATH = path.join(DATA_DIR, 'queue.json');
 const SEEN_PATH = path.join(DATA_DIR, 'seen.json');
 const FEEDBACK_PATH = path.join(DATA_DIR, 'feedback.json');
+const USER_STATE_PATH = path.join(DATA_DIR, 'user-state.json');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 
 const ALLOWED_RATINGS = new Set([
@@ -20,11 +21,19 @@ const ALLOWED_RATINGS = new Set([
   '👎 Nicht mein Fall',
 ]);
 
+const ALLOWED_PIN_SCOPES = new Set(['off', 'adult', 'all']);
+const PIN_REGEX = /^\d{4,8}$/;
+const PIN_SESSION_SECRET =
+  process.env.PIN_SESSION_SECRET?.trim() ||
+  process.env.REFRESH_WEBHOOK_SECRET?.trim() ||
+  crypto.randomBytes(32).toString('hex');
+
 const WEBHOOK_COOLDOWN_MS = 60_000;
 let lastWebhookTriggerAt = 0;
+let userStateCache = null;
 
 const app = express();
-app.use(express.json({ limit: '64kb' }));
+app.use(express.json({ limit: '128kb' }));
 
 async function readJsonFile(filePath, fallback) {
   try {
@@ -39,6 +48,130 @@ async function readJsonFile(filePath, fallback) {
 async function writeJsonFile(filePath, data) {
   await fs.mkdir(DATA_DIR, { recursive: true });
   await fs.writeFile(filePath, JSON.stringify(data, null, 2) + '\n', 'utf8');
+}
+
+function uniqueStrings(arr) {
+  if (!Array.isArray(arr)) return [];
+  return Array.from(
+    new Set(arr.filter((x) => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim()))
+  );
+}
+
+function defaultUserState() {
+  return {
+    watchedIds: [],
+    watchlistIds: [],
+    pinScope: 'off',
+    pinSalt: '',
+    pinHash: '',
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+async function loadUserState() {
+  if (userStateCache) return userStateCache;
+  const raw = await readJsonFile(USER_STATE_PATH, null);
+  const base = defaultUserState();
+  if (raw && typeof raw === 'object') {
+    base.watchedIds = uniqueStrings(raw.watchedIds);
+    base.watchlistIds = uniqueStrings(raw.watchlistIds);
+    base.pinScope = ALLOWED_PIN_SCOPES.has(raw.pinScope) ? raw.pinScope : 'off';
+    base.pinSalt = typeof raw.pinSalt === 'string' ? raw.pinSalt : '';
+    base.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash : '';
+    base.updatedAt = typeof raw.updatedAt === 'string' ? raw.updatedAt : base.updatedAt;
+  }
+  userStateCache = base;
+  return userStateCache;
+}
+
+async function saveUserState(state) {
+  state.updatedAt = new Date().toISOString();
+  userStateCache = state;
+  await writeJsonFile(USER_STATE_PATH, state);
+  return state;
+}
+
+function getEnvFallbackPin() {
+  const envPin = process.env.PLAYER_PIN?.trim() || '';
+  return PIN_REGEX.test(envPin) ? envPin : '';
+}
+
+function getEffectivePinConfig(state) {
+  const hasStoredPin = Boolean(state.pinHash && state.pinSalt && state.pinScope !== 'off');
+  if (hasStoredPin) {
+    return {
+      configured: true,
+      scope: state.pinScope,
+      source: 'state',
+    };
+  }
+  const envPin = getEnvFallbackPin();
+  if (envPin) {
+    const envScope = ALLOWED_PIN_SCOPES.has(process.env.PLAYER_PIN_SCOPE)
+      ? process.env.PLAYER_PIN_SCOPE
+      : 'adult';
+    return {
+      configured: envScope !== 'off',
+      scope: envScope,
+      source: 'env',
+    };
+  }
+  return {
+    configured: false,
+    scope: 'off',
+    source: 'none',
+  };
+}
+
+function hashPin(pin, salt) {
+  return crypto.scryptSync(pin, salt, 32).toString('hex');
+}
+
+function timingSafeStringEqual(a, b) {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function verifyPinAgainstState(pin, state) {
+  if (typeof pin !== 'string' || !PIN_REGEX.test(pin.trim())) return false;
+  const cleanPin = pin.trim();
+  if (state.pinHash && state.pinSalt && state.pinScope !== 'off') {
+    const candidate = hashPin(cleanPin, state.pinSalt);
+    return timingSafeStringEqual(candidate, state.pinHash);
+  }
+  const envPin = getEnvFallbackPin();
+  if (envPin) {
+    return timingSafeStringEqual(cleanPin, envPin);
+  }
+  return false;
+}
+
+function createPinSessionToken() {
+  const issuedAt = Date.now();
+  const expiresAt = issuedAt + 12 * 60 * 60 * 1000; // 12 hours
+  const nonce = crypto.randomBytes(12).toString('hex');
+  const payload = `${issuedAt}.${expiresAt}.${nonce}`;
+  const sig = crypto
+    .createHmac('sha256', PIN_SESSION_SECRET)
+    .update(payload)
+    .digest('hex');
+  return {
+    token: `${payload}.${sig}`,
+    expiresAt: new Date(expiresAt).toISOString(),
+  };
+}
+
+function serializePublicState(state) {
+  const pinCfg = getEffectivePinConfig(state);
+  return {
+    watchedIds: state.watchedIds,
+    watchlistIds: state.watchlistIds,
+    pinConfigured: pinCfg.configured,
+    pinScope: pinCfg.scope,
+    updatedAt: state.updatedAt,
+  };
 }
 
 async function syncToNotion(entry) {
@@ -145,14 +278,19 @@ async function triggerRefreshWebhook(payloadObj) {
   }
 }
 
-app.get('/healthz', (_req, res) => {
+app.get('/healthz', async (_req, res) => {
+  const state = await loadUserState().catch(() => defaultUserState());
+  const pinCfg = getEffectivePinConfig(state);
   res.json({
     ok: true,
     service: 'ki-film-scout-player',
     notionConfigured: Boolean(process.env.NOTION_API_KEY && process.env.NOTION_FEEDBACK_DB_ID),
+    notionDbConfigured: Boolean(process.env.NOTION_FEEDBACK_DB_ID),
     refreshWebhookConfigured: Boolean(
       process.env.REFRESH_WEBHOOK_URL && process.env.REFRESH_WEBHOOK_SECRET
     ),
+    pinConfigured: pinCfg.configured,
+    pinScope: pinCfg.scope,
     timestamp: new Date().toISOString(),
   });
 });
@@ -168,13 +306,193 @@ app.get('/api/films', async (_req, res) => {
   }
 });
 
+app.get('/api/state', async (_req, res) => {
+  try {
+    const state = await loadUserState();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(serializePublicState(state));
+  } catch (err) {
+    console.error('Failed to load user state:', err);
+    res.status(500).json({ ok: false, error: 'Status konnte nicht geladen werden.' });
+  }
+});
+
+app.post('/api/state/watched', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const state = await loadUserState();
+    const set = new Set(state.watchedIds);
+
+    if (Array.isArray(body.addIds)) {
+      for (const id of uniqueStrings(body.addIds)) set.add(id);
+    }
+    if (Array.isArray(body.removeIds)) {
+      for (const id of uniqueStrings(body.removeIds)) set.delete(id);
+    }
+    if (typeof body.filmId === 'string' && body.filmId.trim()) {
+      const filmId = body.filmId.trim();
+      if (body.watched === true) {
+        set.add(filmId);
+      } else if (body.watched === false) {
+        set.delete(filmId);
+      } else {
+        return res.status(400).json({ ok: false, error: 'watched (boolean) erforderlich.' });
+      }
+    } else if (!Array.isArray(body.addIds) && !Array.isArray(body.removeIds)) {
+      return res.status(400).json({ ok: false, error: 'filmId erforderlich.' });
+    }
+
+    state.watchedIds = Array.from(set);
+    await saveUserState(state);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, watchedIds: state.watchedIds, updatedAt: state.updatedAt });
+  } catch (err) {
+    console.error('Failed to update watched state:', err);
+    return res.status(500).json({ ok: false, error: 'Gesehen-Status konnte nicht gespeichert werden.' });
+  }
+});
+
+app.post('/api/state/watchlist', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const state = await loadUserState();
+    const set = new Set(state.watchlistIds);
+
+    if (Array.isArray(body.addIds)) {
+      for (const id of uniqueStrings(body.addIds)) set.add(id);
+    }
+    if (Array.isArray(body.removeIds)) {
+      for (const id of uniqueStrings(body.removeIds)) set.delete(id);
+    }
+    if (typeof body.filmId === 'string' && body.filmId.trim()) {
+      const filmId = body.filmId.trim();
+      if (body.saved === true) {
+        set.add(filmId);
+      } else if (body.saved === false) {
+        set.delete(filmId);
+      } else {
+        return res.status(400).json({ ok: false, error: 'saved (boolean) erforderlich.' });
+      }
+    } else if (!Array.isArray(body.addIds) && !Array.isArray(body.removeIds)) {
+      return res.status(400).json({ ok: false, error: 'filmId erforderlich.' });
+    }
+
+    state.watchlistIds = Array.from(set);
+    await saveUserState(state);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, watchlistIds: state.watchlistIds, updatedAt: state.updatedAt });
+  } catch (err) {
+    console.error('Failed to update watchlist state:', err);
+    return res.status(500).json({ ok: false, error: 'Merkliste konnte nicht gespeichert werden.' });
+  }
+});
+
+app.post('/api/pin/configure', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const scope = typeof body.scope === 'string' ? body.scope.trim() : '';
+    const currentPin = typeof body.currentPin === 'string' ? body.currentPin.trim() : '';
+    const newPin = typeof body.newPin === 'string' ? body.newPin.trim() : '';
+
+    if (!ALLOWED_PIN_SCOPES.has(scope)) {
+      return res.status(400).json({ ok: false, error: 'Ungültiger Schutz-Modus.' });
+    }
+
+    const state = await loadUserState();
+    const currentCfg = getEffectivePinConfig(state);
+
+    if (currentCfg.configured) {
+      if (!verifyPinAgainstState(currentPin, state)) {
+        return res.status(403).json({ ok: false, error: 'Aktuelle PIN ist nicht korrekt.' });
+      }
+    }
+
+    if (scope === 'off') {
+      state.pinScope = 'off';
+      state.pinSalt = '';
+      state.pinHash = '';
+      await saveUserState(state);
+      return res.json({
+        ok: true,
+        ...serializePublicState(state),
+      });
+    }
+
+    if (newPin) {
+      if (!PIN_REGEX.test(newPin)) {
+        return res.status(400).json({
+          ok: false,
+          error: 'Die PIN muss aus 4 bis 8 Ziffern bestehen.',
+        });
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      state.pinSalt = salt;
+      state.pinHash = hashPin(newPin, salt);
+      state.pinScope = scope;
+    } else if (state.pinHash && state.pinSalt) {
+      state.pinScope = scope;
+    } else if (getEnvFallbackPin()) {
+      const salt = crypto.randomBytes(16).toString('hex');
+      state.pinSalt = salt;
+      state.pinHash = hashPin(getEnvFallbackPin(), salt);
+      state.pinScope = scope;
+    } else {
+      return res.status(400).json({
+        ok: false,
+        error: 'Bitte eine neue PIN (4 bis 8 Ziffern) eingeben.',
+      });
+    }
+
+    await saveUserState(state);
+    const session = createPinSessionToken();
+    return res.json({
+      ok: true,
+      ...serializePublicState(state),
+      token: session.token,
+      expiresAt: session.expiresAt,
+    });
+  } catch (err) {
+    console.error('Failed to configure PIN:', err);
+    return res.status(500).json({ ok: false, error: 'PIN konnte nicht gespeichert werden.' });
+  }
+});
+
+app.post('/api/pin/verify', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const pin = typeof body.pin === 'string' ? body.pin.trim() : '';
+    const state = await loadUserState();
+    const cfg = getEffectivePinConfig(state);
+
+    if (!cfg.configured) {
+      const session = createPinSessionToken();
+      return res.json({ ok: true, valid: true, token: session.token, expiresAt: session.expiresAt });
+    }
+
+    if (!verifyPinAgainstState(pin, state)) {
+      return res.status(401).json({ ok: false, valid: false, error: 'Falsche PIN.' });
+    }
+
+    const session = createPinSessionToken();
+    return res.json({
+      ok: true,
+      valid: true,
+      token: session.token,
+      expiresAt: session.expiresAt,
+    });
+  } catch (err) {
+    console.error('Failed to verify PIN:', err);
+    return res.status(500).json({ ok: false, valid: false, error: 'PIN-Prüfung fehlgeschlagen.' });
+  }
+});
+
 app.post('/api/refresh', async (req, res) => {
   try {
     const body = req.body ?? {};
-    const watchedIds = Array.isArray(body.watchedIds)
-      ? body.watchedIds.filter((x) => typeof x === 'string' && x.trim())
-      : [];
-    const watchedSet = new Set(watchedIds);
+    const userState = await loadUserState();
+    const bodyWatchedIds = uniqueStrings(body.watchedIds);
+    const watchedSet = new Set([...userState.watchedIds, ...bodyWatchedIds]);
+    const watchedIds = Array.from(watchedSet);
 
     const [films, queue, seen] = await Promise.all([
       readJsonFile(FILMS_PATH, []),
@@ -237,10 +555,14 @@ app.post('/api/refresh', async (req, res) => {
 
     const nextFilms = [...pulled, ...remainingFilms];
 
+    // Clean removed films from server watchedIds as well
+    userState.watchedIds = userState.watchedIds.filter((id) => !removedIdSet.has(id));
+
     await Promise.all([
       writeJsonFile(FILMS_PATH, nextFilms),
       writeJsonFile(QUEUE_PATH, nextQueue),
       writeJsonFile(SEEN_PATH, nextSeen),
+      saveUserState(userState),
     ]);
 
     // 4. Trigger signed Grok Bot webhook (with 60s cooldown)
@@ -273,7 +595,7 @@ app.get('/api/feedback', async (_req, res) => {
   try {
     const feedback = await readJsonFile(FEEDBACK_PATH, []);
     res.setHeader('Cache-Control', 'no-cache');
-    res.json(feedback);
+    res.json(Array.isArray(feedback) ? feedback : []);
   } catch (err) {
     console.error('Failed to read feedback.json:', err);
     res.status(500).json({ ok: false, error: 'Feedback konnte nicht geladen werden.' });
@@ -310,24 +632,39 @@ app.post('/api/feedback', async (req, res) => {
       language,
       date: now.toISOString().slice(0, 10),
       createdAt: now.toISOString(),
+      notionSynced: false,
     };
+
+    const notionResult = await syncToNotion(entry);
+    entry.notionSynced = notionResult.synced;
 
     await fs.mkdir(DATA_DIR, { recursive: true });
     const existing = await readJsonFile(FEEDBACK_PATH, []);
-    existing.unshift(entry);
-    await fs.writeFile(FEEDBACK_PATH, JSON.stringify(existing, null, 2) + '\n', 'utf8');
-
-    const notionResult = await syncToNotion(entry);
+    const list = Array.isArray(existing) ? existing : [];
+    list.unshift(entry);
+    await fs.writeFile(FEEDBACK_PATH, JSON.stringify(list, null, 2) + '\n', 'utf8');
 
     return res.status(200).json({
       ok: true,
       notionSynced: notionResult.synced,
+      notionReason: notionResult.reason ?? null,
       entry,
     });
   } catch (err) {
     console.error('Failed to save feedback:', err);
     return res.status(500).json({ ok: false, error: 'Feedback konnte nicht gespeichert werden.' });
   }
+});
+
+app.get('/sw.js', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.sendFile(path.join(DIST_DIR, 'sw.js'));
+});
+
+app.get('/manifest.webmanifest', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('application/manifest+json');
+  res.sendFile(path.join(DIST_DIR, 'manifest.webmanifest'));
 });
 
 app.use(express.static(DIST_DIR, { maxAge: '1h' }));

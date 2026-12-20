@@ -1,22 +1,58 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import './App.css';
-import type { FeedbackEntry, Film } from './model/film';
+import type { FeedbackEntry, Film, PinScope, SortOption } from './model/film';
 import {
   loadLocalFeedback,
   saveLocalFeedbackEntry,
+  fetchServerFeedbackMap,
   exportFeedbackJson,
 } from './lib/feedbackStore';
 import { loadWatchedIds, saveWatchedIds } from './lib/watchedStore';
+import {
+  loadLocalWatchlistIds,
+  saveLocalWatchlistIds,
+  loadAutoplayPref,
+  saveAutoplayPref,
+  loadHideWatchedPref,
+  saveHideWatchedPref,
+  loadPinSessionToken,
+  savePinSessionToken,
+  fetchServerUserState,
+  syncWatchedToggle,
+  syncWatchedBulkAdd,
+  syncWatchlistToggle,
+  syncWatchlistBulkAdd,
+} from './lib/userStateStore';
+import {
+  buildSeriesMap,
+  extractSeriesInfo,
+  parseDurationToSeconds,
+  ratingRank,
+} from './lib/filmUtils';
 import FilmCard from './components/FilmCard';
 import FilmDetail from './components/FilmDetail';
+import PinModal from './components/PinModal';
 
 type AudioFilter = 'all' | 'DE' | 'ES' | 'EN_ONLY';
 type AdultMode = 'off' | 'all' | 'only';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
 
 const ADULT_MODES: { id: AdultMode; label: string }[] = [
   { id: 'off', label: 'Aus' },
   { id: 'all', label: 'Alle inkl. 18+' },
   { id: 'only', label: 'Nur 18+' },
+];
+
+const SORT_OPTIONS: { id: SortOption; label: string }[] = [
+  { id: 'recommended', label: 'Sortierung: Empfohlen' },
+  { id: 'longest', label: 'Längste zuerst' },
+  { id: 'shortest', label: 'Kürzeste zuerst' },
+  { id: 'rating', label: 'Bewertung (🔥/👍 zuerst)' },
+  { id: 'newest', label: 'Neueste zuerst' },
 ];
 
 const isAdultGenre = (g: string) => g.startsWith('18+');
@@ -55,13 +91,37 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [genreFilter, setGenreFilter] = useState<string>('Alle');
   const [audioFilter, setAudioFilter] = useState<AudioFilter>('all');
-  // 18+ ist standardmäßig AUS.
   const [adultMode, setAdultMode] = useState<AdultMode>('off');
+  const [sortBy, setSortBy] = useState<SortOption>('recommended');
+  const [watchlistOnly, setWatchlistOnly] = useState(false);
+  const [hideWatched, setHideWatched] = useState<boolean>(() => loadHideWatchedPref());
+
   const [selectedFilmId, setSelectedFilmId] = useState<string | null>(() => readFilmIdFromHash());
+  const [autoStartPlayback, setAutoStartPlayback] = useState(false);
+  const [autoplay, setAutoplay] = useState<boolean>(() => loadAutoplayPref());
+
   const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackEntry>>(() =>
     loadLocalFeedback()
   );
   const [watchedIds, setWatchedIds] = useState<string[]>(() => loadWatchedIds());
+  const [watchlistIds, setWatchlistIds] = useState<string[]>(() => loadLocalWatchlistIds());
+  const [notionConfigured, setNotionConfigured] = useState(false);
+
+  // PIN state
+  const [pinConfigured, setPinConfigured] = useState(false);
+  const [pinScope, setPinScope] = useState<PinScope>('off');
+  const [pinUnlocked, setPinUnlocked] = useState<boolean>(() => Boolean(loadPinSessionToken()));
+  const [pinSettingsOpen, setPinSettingsOpen] = useState(false);
+  const [pendingAdultMode, setPendingAdultMode] = useState<AdultMode | null>(null);
+
+  // PWA install prompt
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isStandalone, setIsStandalone] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(display-mode: standalone)').matches
+      : false
+  );
+
   const [refreshing, setRefreshing] = useState(false);
   const [refreshToast, setRefreshToast] = useState<{
     type: 'success' | 'error';
@@ -83,17 +143,93 @@ export default function App() {
     }
   }, []);
 
+  // Startup: fetch films, server state (sync watched + watchlist + PIN), server feedback, healthz
   useEffect(() => {
     fetchFilms();
+
+    fetch('/healthz')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && typeof data.notionConfigured === 'boolean') {
+          setNotionConfigured(data.notionConfigured);
+        }
+      })
+      .catch(() => {});
+
+    fetchServerFeedbackMap(loadLocalFeedback()).then((merged) => {
+      setFeedbackMap(merged);
+    });
+
+    fetchServerUserState().then((serverState) => {
+      if (!serverState) return;
+      setPinConfigured(serverState.pinConfigured);
+      setPinScope(serverState.pinScope);
+
+      const localWatched = loadWatchedIds();
+      const serverWatchedSet = new Set(serverState.watchedIds);
+      const localOnlyWatched = localWatched.filter((id) => !serverWatchedSet.has(id));
+      const mergedWatched = saveWatchedIds([...serverState.watchedIds, ...localOnlyWatched]);
+      setWatchedIds(mergedWatched);
+      if (localOnlyWatched.length > 0) {
+        syncWatchedBulkAdd(localOnlyWatched);
+      }
+
+      const localWatchlist = loadLocalWatchlistIds();
+      const serverWatchlistSet = new Set(serverState.watchlistIds);
+      const localOnlyWatchlist = localWatchlist.filter((id) => !serverWatchlistSet.has(id));
+      const mergedWatchlist = saveLocalWatchlistIds([
+        ...serverState.watchlistIds,
+        ...localOnlyWatchlist,
+      ]);
+      setWatchlistIds(mergedWatchlist);
+      if (localOnlyWatchlist.length > 0) {
+        syncWatchlistBulkAdd(localOnlyWatchlist);
+      }
+    });
   }, [fetchFilms]);
 
+  // PWA beforeinstallprompt & display-mode listener
   useEffect(() => {
-    const onHashChange = () => setSelectedFilmId(readFilmIdFromHash());
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const onAppInstalled = () => {
+      setInstallPrompt(null);
+      setIsStandalone(true);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onAppInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallPwa = useCallback(async () => {
+    if (!installPrompt) return;
+    try {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setInstallPrompt(null);
+      }
+    } catch {
+      // ignore
+    }
+  }, [installPrompt]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setSelectedFilmId(readFilmIdFromHash());
+      setAutoStartPlayback(false);
+    };
     window.addEventListener('hashchange', onHashChange);
     return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
-  const handleSelectFilm = useCallback((film: Film) => {
+  const handleSelectFilm = useCallback((film: Film, autoStart = false) => {
+    setAutoStartPlayback(autoStart);
     setSelectedFilmId(film.id);
     window.location.hash = `film=${encodeURIComponent(film.id)}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -101,6 +237,7 @@ export default function App() {
 
   const handleBack = useCallback(() => {
     setSelectedFilmId(null);
+    setAutoStartPlayback(false);
     if (window.location.hash) {
       window.history.pushState(null, '', window.location.pathname + window.location.search);
     }
@@ -114,7 +251,37 @@ export default function App() {
     setWatchedIds((prev) => {
       const exists = prev.includes(filmId);
       const next = exists ? prev.filter((id) => id !== filmId) : [...prev, filmId];
+      syncWatchedToggle(filmId, !exists).then((serverList) => {
+        if (serverList) setWatchedIds(saveWatchedIds(serverList));
+      });
       return saveWatchedIds(next);
+    });
+  }, []);
+
+  const handleToggleWatchlist = useCallback((filmId: string) => {
+    setWatchlistIds((prev) => {
+      const exists = prev.includes(filmId);
+      const next = exists ? prev.filter((id) => id !== filmId) : [...prev, filmId];
+      syncWatchlistToggle(filmId, !exists).then((serverList) => {
+        if (serverList) setWatchlistIds(saveLocalWatchlistIds(serverList));
+      });
+      return saveLocalWatchlistIds(next);
+    });
+  }, []);
+
+  const handleToggleAutoplay = useCallback(() => {
+    setAutoplay((prev) => {
+      const next = !prev;
+      saveAutoplayPref(next);
+      return next;
+    });
+  }, []);
+
+  const handleToggleHideWatched = useCallback(() => {
+    setHideWatched((prev) => {
+      const next = !prev;
+      saveHideWatchedPref(next);
+      return next;
     });
   }, []);
 
@@ -122,6 +289,13 @@ export default function App() {
     () => films.filter((f) => watchedIds.includes(f.id)).length,
     [films, watchedIds]
   );
+
+  const watchlistInCatalogCount = useMemo(
+    () => films.filter((f) => watchlistIds.includes(f.id)).length,
+    [films, watchlistIds]
+  );
+
+  const seriesMap = useMemo(() => buildSeriesMap(films), [films]);
 
   const handleRefreshCatalog = useCallback(async () => {
     if (refreshing) return;
@@ -144,7 +318,6 @@ export default function App() {
       const nextFilms = Array.isArray(data.films) ? data.films : [];
       setFilms(nextFilms);
 
-      // Entfernte Filme aus watchedIds bereinigen
       const removedSet = new Set(data.removedIds ?? []);
       setWatchedIds((prev) => saveWatchedIds(prev.filter((id) => !removedSet.has(id))));
 
@@ -193,7 +366,7 @@ export default function App() {
     return ['Alle', ...sfwGenres, ...adultGenres];
   }, [films, adultMode]);
 
-  const changeAdultMode = useCallback((mode: AdultMode) => {
+  const applyAdultMode = useCallback((mode: AdultMode) => {
     setAdultMode(mode);
     setGenreFilter((g) => {
       if (mode === 'off' && isAdultGenre(g)) return 'Alle';
@@ -202,14 +375,27 @@ export default function App() {
     });
   }, []);
 
+  const changeAdultMode = useCallback(
+    (mode: AdultMode) => {
+      if (mode !== 'off' && pinConfigured && pinScope === 'adult' && !pinUnlocked) {
+        setPendingAdultMode(mode);
+        return;
+      }
+      applyAdultMode(mode);
+    },
+    [pinConfigured, pinScope, pinUnlocked, applyAdultMode]
+  );
+
   const adultCount = useMemo(() => films.filter((f) => f.adult).length, [films]);
 
   const filteredFilms = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return films.filter((film) => {
+    const list = films.filter((film) => {
       if (adultMode === 'off' && film.adult) return false;
       if (adultMode === 'only' && !film.adult) return false;
       if (genreFilter !== 'Alle' && film.genre !== genreFilter) return false;
+      if (watchlistOnly && !watchlistIds.includes(film.id)) return false;
+      if (hideWatched && watchedIds.includes(film.id)) return false;
       if (!film.adult) {
         if (audioFilter === 'DE' && !film.audioTracks.includes('DE')) return false;
         if (audioFilter === 'ES' && !film.audioTracks.includes('ES')) return false;
@@ -228,26 +414,106 @@ export default function App() {
         film.summary.toLowerCase().includes(q)
       );
     });
-  }, [films, genreFilter, audioFilter, search, adultMode]);
+
+    if (sortBy === 'recommended') return list;
+
+    const sorted = [...list];
+    if (sortBy === 'longest') {
+      sorted.sort((a, b) => parseDurationToSeconds(b.duration) - parseDurationToSeconds(a.duration));
+    } else if (sortBy === 'shortest') {
+      sorted.sort((a, b) => parseDurationToSeconds(a.duration) - parseDurationToSeconds(b.duration));
+    } else if (sortBy === 'rating') {
+      sorted.sort((a, b) => ratingRank(feedbackMap[b.id]) - ratingRank(feedbackMap[a.id]));
+    } else if (sortBy === 'newest') {
+      sorted.sort((a, b) => {
+        if (a.addedAt && b.addedAt && a.addedAt !== b.addedAt) {
+          return b.addedAt.localeCompare(a.addedAt);
+        }
+        if (b.year !== a.year) return b.year - a.year;
+        return films.indexOf(b) - films.indexOf(a);
+      });
+    }
+    return sorted;
+  }, [
+    films,
+    genreFilter,
+    audioFilter,
+    search,
+    adultMode,
+    watchlistOnly,
+    watchlistIds,
+    hideWatched,
+    watchedIds,
+    sortBy,
+    feedbackMap,
+  ]);
 
   const selectedFilm = useMemo(
     () => (selectedFilmId ? films.find((f) => f.id === selectedFilmId) ?? null : null),
     [films, selectedFilmId]
   );
 
-  const otherFilms = useMemo(
-    () =>
-      selectedFilm
-        ? films.filter(
-            (f) =>
-              f.id !== selectedFilm.id &&
-              (selectedFilm.adult || adultMode !== 'off' || !f.adult)
-          )
-        : [],
-    [films, selectedFilm, adultMode]
+  const selectedSeriesGroup = useMemo(() => {
+    if (!selectedFilm) return null;
+    const info = extractSeriesInfo(selectedFilm);
+    if (!info) return null;
+    const group = seriesMap.get(info.seriesKey);
+    return group && group.items.length >= 2 ? group : null;
+  }, [selectedFilm, seriesMap]);
+
+  // Build "Als Nächstes" queue starting after selectedFilm in active filteredFilms (or all eligible films)
+  const upNextFilms = useMemo(() => {
+    if (!selectedFilm) return [];
+    const basePool =
+      filteredFilms.length > 1
+        ? filteredFilms
+        : films.filter(
+            (f) => selectedFilm.adult || adultMode !== 'off' || !f.adult
+          );
+
+    const idx = basePool.findIndex((f) => f.id === selectedFilm.id);
+    if (idx === -1) {
+      return basePool.filter((f) => f.id !== selectedFilm.id);
+    }
+    return [...basePool.slice(idx + 1), ...basePool.slice(0, idx)];
+  }, [selectedFilm, filteredFilms, films, adultMode]);
+
+  const nextFilm = upNextFilms[0] ?? null;
+
+  const handleNextFilm = useCallback(
+    (autoStart = false) => {
+      if (!nextFilm) return;
+      handleSelectFilm(nextFilm, autoStart);
+    },
+    [nextFilm, handleSelectFilm]
   );
 
   const ratedCount = Object.keys(feedbackMap).length;
+  const fullPlayerLocked = pinConfigured && pinScope === 'all' && !pinUnlocked;
+
+  if (fullPlayerLocked) {
+    return (
+      <div className="appShell">
+        <PinModal
+          mode="fullblock"
+          pinConfigured={pinConfigured}
+          pinScope={pinScope}
+          onConfigured={({ pinConfigured: nextCfg, pinScope: nextScope, token }) => {
+            setPinConfigured(nextCfg);
+            setPinScope(nextScope);
+            if (token) {
+              savePinSessionToken(token);
+              setPinUnlocked(true);
+            }
+          }}
+          onUnlocked={(token) => {
+            savePinSessionToken(token);
+            setPinUnlocked(true);
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="appShell">
@@ -303,13 +569,34 @@ export default function App() {
                 ? `🔄 Neue Filme & Alte raus (${watchedInCatalogCount})`
                 : '🔄 Neue Filme & Alte raus'}
             </button>
+
+            {installPrompt && !isStandalone && (
+              <button
+                type="button"
+                className="pwaHeaderBtn"
+                onClick={handleInstallPwa}
+                title="Als Handy-App auf dem Homescreen installieren"
+              >
+                📲 App
+              </button>
+            )}
+
+            <button
+              type="button"
+              className={`pinHeaderBtn ${pinConfigured ? 'pinHeaderBtn--active' : ''}`}
+              onClick={() => setPinSettingsOpen(true)}
+              title="PIN-Schutz & Handy-App (PWA)"
+            >
+              🔒 PIN{pinConfigured ? (pinScope === 'all' ? ' · Voll' : ' · 18+') : ''}
+            </button>
+
             <button
               type="button"
               className="exportBtn"
               onClick={() => exportFeedbackJson(feedbackMap)}
               title="Alle Bewertungen als JSON herunterladen"
             >
-              Feedback (JSON){ratedCount > 0 ? ` (${ratedCount})` : ''}
+              Feedback{ratedCount > 0 ? ` (${ratedCount})` : ''}
             </button>
           </div>
         </div>
@@ -358,134 +645,219 @@ export default function App() {
         ) : selectedFilm ? (
           <FilmDetail
             film={selectedFilm}
-            otherFilms={otherFilms}
-            existingFeedback={feedbackMap[selectedFilm.id]}
+            otherFilms={upNextFilms}
             feedbackMap={feedbackMap}
+            watchedIds={watchedIds}
+            watchlistIds={watchlistIds}
             watched={watchedIds.includes(selectedFilm.id)}
-            onToggleWatched={handleToggleWatched}
+            saved={watchlistIds.includes(selectedFilm.id)}
+            autoplay={autoplay}
+            autoStartPlayback={autoStartPlayback}
+            nextFilm={nextFilm}
+            seriesGroup={selectedSeriesGroup}
+            notionConfigured={notionConfigured}
             onBack={handleBack}
             onSelectFilm={handleSelectFilm}
             onFeedbackSaved={handleFeedbackSaved}
+            onToggleWatched={handleToggleWatched}
+            onToggleWatchlist={handleToggleWatchlist}
+            onToggleAutoplay={handleToggleAutoplay}
+            onNextFilm={handleNextFilm}
           />
         ) : (
           <>
-            <section className="filterBar" aria-label="Filter">
-              <div className="chipRow" role="group" aria-label="Genre filtern">
-                {genres.map((genre) => (
-                  <button
-                    key={genre}
-                    type="button"
-                    className={`filterChip ${genreFilter === genre ? 'filterChip--active' : ''}`}
-                    onClick={() => setGenreFilter(genre)}
-                  >
-                    {genre}
-                  </button>
-                ))}
-              </div>
-
-              {adultCount > 0 && (
-                <div className="chipRow adultRow" role="group" aria-label="18+-Inhalte">
-                  <span className="adultRow__label">🔞 18+</span>
-                  {ADULT_MODES.map((m) => (
+            <section className="filterBar" aria-label="Filter und Sortierung">
+              <div className="filterRow">
+                <div className="filterPills">
+                  {genres.map((g) => (
                     <button
-                      key={m.id}
+                      key={g}
                       type="button"
-                      aria-pressed={adultMode === m.id}
-                      className={`filterChip filterChip--adult ${
-                        adultMode === m.id ? 'filterChip--activeAdult' : ''
+                      className={`filterPill ${genreFilter === g ? 'filterPill--active' : ''} ${
+                        isAdultGenre(g) ? 'filterPill--adult' : ''
                       }`}
-                      onClick={() => changeAdultMode(m.id)}
+                      onClick={() => setGenreFilter(g)}
                     >
-                      {m.label}
-                      {m.id === 'only' ? ` (${adultCount})` : ''}
+                      {g}
                     </button>
                   ))}
                 </div>
-              )}
+              </div>
 
-              <div className="chipRow" role="group" aria-label="Tonspur filtern">
-                {AUDIO_FILTERS.map((af) => (
+              <div className="filterRow filterRow--secondary">
+                <div className="filterPills">
+                  {AUDIO_FILTERS.map((af) => (
+                    <button
+                      key={af.id}
+                      type="button"
+                      className={`filterPill filterPill--subtle ${
+                        audioFilter === af.id ? 'filterPill--active' : ''
+                      }`}
+                      onClick={() => setAudioFilter(af.id)}
+                    >
+                      {af.label}
+                    </button>
+                  ))}
+
                   <button
-                    key={af.id}
                     type="button"
-                    className={`filterChip filterChip--audio ${
-                      audioFilter === af.id ? 'filterChip--activeAudio' : ''
+                    className={`filterPill filterPill--bookmark ${
+                      watchlistOnly ? 'filterPill--bookmarkActive' : ''
                     }`}
-                    onClick={() => setAudioFilter(af.id)}
+                    aria-pressed={watchlistOnly}
+                    onClick={() => setWatchlistOnly((v) => !v)}
                   >
-                    {af.label}
+                    🔖 Merkliste ({watchlistInCatalogCount})
                   </button>
-                ))}
+
+                  <button
+                    type="button"
+                    className={`filterPill filterPill--hideWatched ${
+                      hideWatched ? 'filterPill--hideWatchedActive' : ''
+                    }`}
+                    aria-pressed={hideWatched}
+                    onClick={handleToggleHideWatched}
+                  >
+                    {hideWatched ? '✓ ' : ''}Gesehen ausblenden ({watchedInCatalogCount})
+                  </button>
+                </div>
+
+                <div className="filterRightControls">
+                  <select
+                    className="sortSelect"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    aria-label="Filme sortieren"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {adultCount > 0 && (
+                    <div className="adultSwitch" role="group" aria-label="18+-Inhalte">
+                      <span className="adultSwitch__label">18+</span>
+                      {ADULT_MODES.map((m) => (
+                        <button
+                          key={m.id}
+                          type="button"
+                          className={`adultSwitch__btn ${
+                            adultMode === m.id ? 'adultSwitch__btn--active' : ''
+                          }`}
+                          onClick={() => changeAdultMode(m.id)}
+                        >
+                          {m.label}
+                          {m.id === 'only' ? ` (${adultCount})` : ''}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
 
-            <div className="resultsMeta">
-              <span>
-                {filteredFilms.length} {filteredFilms.length === 1 ? 'Film' : 'Filme'}
-                {genreFilter !== 'Alle' ? ` · ${genreFilter}` : ''}
-                {watchedInCatalogCount > 0 ? ` · ${watchedInCatalogCount} gesehen` : ''}
+            <div className="resultsHeader">
+              <span className="resultsCount">
+                {filteredFilms.length} {filteredFilms.length === 1 ? 'Titel' : 'Titel'}
+                {watchlistOnly ? ' auf deiner Merkliste' : ''}
+                {hideWatched ? ' (gesehene ausgeblendet)' : ''}
               </span>
-              {(genreFilter !== 'Alle' || audioFilter !== 'all' || search || adultMode !== 'off') && (
-                <button
-                  type="button"
-                  className="resetFiltersBtn"
-                  onClick={() => {
-                    setGenreFilter('Alle');
-                    setAudioFilter('all');
-                    setSearch('');
-                    setAdultMode('off');
-                  }}
-                >
-                  Filter zurücksetzen
-                </button>
-              )}
             </div>
 
             {filteredFilms.length === 0 ? (
               <div className="stateBox">
                 <div className="stateBox__icon">🎬</div>
-                <h2>Keine Filme für diesen Filter</h2>
-                <p>Probier eine andere Tonspur oder setz die Filter kurz zurück.</p>
+                <h2>Keine Treffer für diese Filter</h2>
+                <p>
+                  {watchlistOnly
+                    ? 'Auf deiner Merkliste sind mit den aktuellen Filtern noch keine Titel.'
+                    : 'Setze Suche oder Filter zurück, um alle kuratierten Titel zu sehen.'}
+                </p>
                 <button
                   type="button"
                   className="primaryCta"
                   onClick={() => {
+                    setSearch('');
                     setGenreFilter('Alle');
                     setAudioFilter('all');
-                    setSearch('');
+                    setWatchlistOnly(false);
+                    setHideWatched(false);
+                    saveHideWatchedPref(false);
                   }}
                 >
-                  Alle Filme zeigen
+                  Filter zurücksetzen
                 </button>
               </div>
             ) : (
-              <section className="filmGrid" aria-label="Film-Auswahl">
-                {filteredFilms.map((film) => (
-                  <FilmCard
-                    key={film.id}
-                    film={film}
-                    feedback={feedbackMap[film.id]}
-                    watched={watchedIds.includes(film.id)}
-                    onToggleWatched={handleToggleWatched}
-                    onSelect={handleSelectFilm}
-                  />
-                ))}
+              <section className="filmGrid" aria-label="Filmliste">
+                {filteredFilms.map((film) => {
+                  const sInfo = extractSeriesInfo(film);
+                  const sGroup = sInfo ? seriesMap.get(sInfo.seriesKey) : undefined;
+                  return (
+                    <FilmCard
+                      key={film.id}
+                      film={film}
+                      feedback={feedbackMap[film.id]}
+                      watched={watchedIds.includes(film.id)}
+                      saved={watchlistIds.includes(film.id)}
+                      seriesCount={sGroup && sGroup.items.length >= 2 ? sGroup.items.length : undefined}
+                      onSelect={(f) => handleSelectFilm(f, false)}
+                      onToggleWatched={handleToggleWatched}
+                      onToggleWatchlist={handleToggleWatchlist}
+                    />
+                  );
+                })}
               </section>
             )}
           </>
         )}
       </main>
 
-      <footer className="appFooter">
-        <span>KI-Film-Scout · {films.filter((f) => !f.adult).length} kuratierte Top-Titel{adultMode !== 'off' ? ` + ${adultCount} Titel 18+` : ''}</span>
-        <button
-          type="button"
-          className="footerExportLink"
-          onClick={() => exportFeedbackJson(feedbackMap)}
-        >
-          Feedback exportieren (JSON)
-        </button>
-      </footer>
+      {pinSettingsOpen && (
+        <PinModal
+          mode="settings"
+          pinConfigured={pinConfigured}
+          pinScope={pinScope}
+          canInstallPwa={Boolean(installPrompt)}
+          isStandalone={isStandalone}
+          onInstallPwa={handleInstallPwa}
+          onClose={() => setPinSettingsOpen(false)}
+          onConfigured={({ pinConfigured: nextCfg, pinScope: nextScope, token }) => {
+            setPinConfigured(nextCfg);
+            setPinScope(nextScope);
+            if (token) {
+              savePinSessionToken(token);
+              setPinUnlocked(true);
+            }
+            if (nextScope === 'off') {
+              setPinUnlocked(true);
+            }
+          }}
+          onUnlocked={(token) => {
+            savePinSessionToken(token);
+            setPinUnlocked(true);
+          }}
+        />
+      )}
+
+      {pendingAdultMode && (
+        <PinModal
+          mode="unlock"
+          pinConfigured={pinConfigured}
+          pinScope={pinScope}
+          unlockReason="Gib deine PIN ein, um den 18+-Bereich für diese Sitzung freizuschalten."
+          onClose={() => setPendingAdultMode(null)}
+          onConfigured={() => {}}
+          onUnlocked={(token) => {
+            savePinSessionToken(token);
+            setPinUnlocked(true);
+            applyAdultMode(pendingAdultMode);
+            setPendingAdultMode(null);
+          }}
+        />
+      )}
     </div>
   );
 }

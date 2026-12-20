@@ -9,6 +9,15 @@ export const FEEDBACK_RATINGS: FeedbackRating[] = [
   '👎 Nicht mein Fall',
 ];
 
+export type PinScope = 'off' | 'adult' | 'all';
+
+export type SortOption =
+  | 'recommended'
+  | 'longest'
+  | 'shortest'
+  | 'rating'
+  | 'newest';
+
 export interface Film {
   id: string;
   title: string;
@@ -26,6 +35,10 @@ export interface Film {
   embeddable: boolean;
   thumbnail: string;
   summary: string;
+  /** Optional explicit series name for grouping episodes/parts. */
+  series?: string;
+  /** Optional ISO date when added to catalog. */
+  addedAt?: string;
   /** 18+-Inhalt: wird nur angezeigt, wenn der 18+-Schalter aktiv ist. */
   adult?: boolean;
   /** Direkte Embed-URL für Nicht-YouTube-Plattformen (nur genutzt, wenn embeddable === true). */
@@ -58,4 +71,12 @@ export interface FeedbackEntry {
   date: string;
   createdAt: string;
   notionSynced?: boolean;
+}
+
+export interface UserStateResponse {
+  watchedIds: string[];
+  watchlistIds: string[];
+  pinConfigured: boolean;
+  pinScope: PinScope;
+  updatedAt: string;
 }

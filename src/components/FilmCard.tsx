@@ -6,22 +6,28 @@ interface FilmCardProps {
   film: Film;
   feedback?: FeedbackEntry;
   watched: boolean;
-  onToggleWatched: (filmId: string) => void;
+  saved: boolean;
+  seriesCount?: number;
   onSelect: (film: Film) => void;
+  onToggleWatched: (filmId: string) => void;
+  onToggleWatchlist: (filmId: string) => void;
 }
 
-function ratingBadgeClass(rating: FeedbackEntry['rating']): string {
-  if (rating === '🔥 Wie Planet 9') return 'ratingBadge ratingBadge--fire';
-  if (rating === '👍 Gefällt mir') return 'ratingBadge ratingBadge--like';
-  return 'ratingBadge ratingBadge--dislike';
+function ratingBadgeClass(rating: string): string {
+  if (rating.startsWith('🔥')) return 'ratingBadge ratingBadge--fire';
+  if (rating.startsWith('👍')) return 'ratingBadge ratingBadge--up';
+  return 'ratingBadge ratingBadge--down';
 }
 
 export default function FilmCard({
   film,
   feedback,
   watched,
-  onToggleWatched,
+  saved,
+  seriesCount,
   onSelect,
+  onToggleWatched,
+  onToggleWatchlist,
 }: FilmCardProps) {
   const dubbedTracks = film.audioTracks.filter((t) => t === 'DE' || t === 'ES');
 
@@ -29,23 +35,27 @@ export default function FilmCard({
     <article
       className={`filmCard ${watched ? 'filmCard--watched' : ''}`}
       onClick={() => onSelect(film)}
+      role="button"
+      tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           onSelect(film);
         }
       }}
-      role="button"
-      tabIndex={0}
-      aria-label={`${film.title} von ${film.creator} ansehen`}
     >
       <div className="filmCard__thumbWrap">
         <Thumb film={film} className="filmCard__thumb" />
 
-        <div className="filmCard__topBadges">
+        <div className="filmCard__badgesTop">
           {watched && (
             <span className="watchedBadge" title="Als gesehen markiert">
               ✓ Gesehen
+            </span>
+          )}
+          {saved && (
+            <span className="savedBadge" title="Auf deiner Merkliste">
+              🔖 Gemerkt
             </span>
           )}
           {dubbedTracks.length > 0 && (
@@ -76,6 +86,11 @@ export default function FilmCard({
         <div className="filmCard__metaTop">
           <span className="genreTag">{film.genre}</span>
           <span className="episodesTag">{film.episodes}</span>
+          {seriesCount && seriesCount >= 2 && (
+            <span className="seriesBadge" title="Teil einer Reihe im Katalog">
+              Reihe · {seriesCount} Teile
+            </span>
+          )}
           {feedback && (
             <span className={ratingBadgeClass(feedback.rating)} title={feedback.note || feedback.rating}>
               {feedback.rating}
@@ -92,6 +107,17 @@ export default function FilmCard({
         <p className="filmCard__summary">{film.summary}</p>
 
         <div className="filmCard__footer">
+          <button
+            type="button"
+            className={`watchlistToggleBtn ${saved ? 'watchlistToggleBtn--active' : ''}`}
+            aria-pressed={saved}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleWatchlist(film.id);
+            }}
+          >
+            {saved ? '🔖 Gemerkt' : '🔖 Merken'}
+          </button>
           <button
             type="button"
             className={`watchedToggleBtn ${watched ? 'watchedToggleBtn--active' : ''}`}
