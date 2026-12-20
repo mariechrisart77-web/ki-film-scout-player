@@ -7,10 +7,13 @@ import {
   type DmaxYoutubeEpisode,
   type LiveChannel,
   type LiveChannelsResponse,
+  type LiveScanResponse,
   type ProgramAlert,
 } from '../model/liveTv';
 import {
+  fetchLiveTvScan,
   fetchServerAlerts,
+  loadCachedScanResult,
   hasBeenNotified,
   hasLocalAlertsTouched,
   loadBrowserNotifyPref,
@@ -27,7 +30,11 @@ import HlsPlayer from './HlsPlayer';
 
 type CountryFilter = 'ALL' | ChannelCountry;
 
-export default function LiveTvView() {
+interface LiveTvViewProps {
+  onStartZapping?: (mix?: 'all' | 'live-tv') => void;
+}
+
+export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
   // EPG state
   const [epg, setEpg] = useState<DmaxEpgResponse | null>(null);
   const [epgLoading, setEpgLoading] = useState(true);
@@ -43,6 +50,24 @@ export default function LiveTvView() {
 
   // Browser notification state
   const [browserNotify, setBrowserNotify] = useState<boolean>(() => loadBrowserNotifyPref());
+
+  // Live Channel Scan state
+  const [scanResult, setScanResult] = useState<LiveScanResponse | null>(() =>
+    loadCachedScanResult()
+  );
+  const [scanBusy, setScanBusy] = useState(false);
+
+  const handleRunChannelScan = useCallback(async () => {
+    setScanBusy(true);
+    try {
+      const res = await fetchLiveTvScan(true);
+      if (res && res.ok) {
+        setScanResult(res);
+      }
+    } finally {
+      setScanBusy(false);
+    }
+  }, []);
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'unsupported'>(
     () =>
       typeof window !== 'undefined' && 'Notification' in window
@@ -775,14 +800,58 @@ export default function LiveTvView() {
               Offizielle Free-to-Air-Streams (TDTChannels &amp; Free-TV/IPTV) direkt per HLS im Browser.
             </p>
           </div>
-          <button
-            type="button"
-            className={`liveSecondaryBtn ${m3uOpen ? 'liveSecondaryBtn--active' : ''}`}
-            onClick={() => setM3uOpen((v) => !v)}
-          >
-            📁 Eigene M3U {customChannels.length > 0 ? `(${customChannels.length})` : 'importieren'}
-          </button>
+          <div className="liveHeaderActions">
+            {onStartZapping && (
+              <button
+                type="button"
+                className="primaryCta"
+                onClick={() => onStartZapping('live-tv')}
+              >
+                ⚡ Sendersuchlauf starten
+              </button>
+            )}
+            <button
+              type="button"
+              className="zapScanBtn"
+              onClick={handleRunChannelScan}
+              disabled={scanBusy}
+            >
+              {scanBusy ? '⏳ Suchlauf läuft…' : '🔍 Sender prüfen'}
+            </button>
+            <button
+              type="button"
+              className={`liveSecondaryBtn ${m3uOpen ? 'liveSecondaryBtn--active' : ''}`}
+              onClick={() => setM3uOpen((v) => !v)}
+            >
+              📁 Eigene M3U {customChannels.length > 0 ? `(${customChannels.length})` : 'importieren'}
+            </button>
+          </div>
         </div>
+
+        {(scanBusy || scanResult) && (
+          <div className="liveScanBanner" role="status">
+            {scanBusy ? (
+              <span>⏳ Sendersuchlauf läuft – prüfe freie ES/DE-Streams auf Erreichbarkeit…</span>
+            ) : scanResult ? (
+              <span>
+                ✅ Sendersuchlauf: <strong>{scanResult.reachableCount} von {scanResult.scanned}</strong> geprüften Sendern direkt erreichbar
+                {scanResult.counts ? ` (🇪🇸 ${scanResult.counts.ES} · 🇩🇪 ${scanResult.counts.DE})` : ''}
+                {onStartZapping && (
+                  <>
+                    {' · '}
+                    <button
+                      type="button"
+                      className="zapResetLink"
+                      onClick={() => onStartZapping('live-tv')}
+                    >
+                      Jetzt im Zapping durchschalten →
+                    </button>
+                  </>
+                )}
+              </span>
+            ) : null}
+          </div>
+        )}
 
         {/* 5. Collapsible Custom M3U Import Panel */}
         {m3uOpen && (

@@ -9,6 +9,7 @@ import {
   normalizeAlertText,
   getDmaxEpg,
   getLiveTvChannels,
+  scanLiveTvChannels,
   fetchExternalM3u,
 } from './liveTv.mjs';
 
@@ -69,6 +70,7 @@ function defaultUserState() {
   return {
     watchedIds: [],
     watchlistIds: [],
+    skippedIds: [],
     alerts: createDefaultAlerts(),
     pinScope: 'off',
     pinSalt: '',
@@ -84,6 +86,7 @@ async function loadUserState() {
   if (raw && typeof raw === 'object') {
     base.watchedIds = uniqueStrings(raw.watchedIds);
     base.watchlistIds = uniqueStrings(raw.watchlistIds);
+    base.skippedIds = uniqueStrings(raw.skippedIds);
     base.pinScope = ALLOWED_PIN_SCOPES.has(raw.pinScope) ? raw.pinScope : 'off';
     base.pinSalt = typeof raw.pinSalt === 'string' ? raw.pinSalt : '';
     base.pinHash = typeof raw.pinHash === 'string' ? raw.pinHash : '';
@@ -180,6 +183,7 @@ function serializePublicState(state) {
   return {
     watchedIds: state.watchedIds,
     watchlistIds: state.watchlistIds,
+    skippedIds: state.skippedIds || [],
     pinConfigured: pinCfg.configured,
     pinScope: pinCfg.scope,
     updatedAt: state.updatedAt,
@@ -396,6 +400,46 @@ app.post('/api/state/watchlist', async (req, res) => {
   } catch (err) {
     console.error('Failed to update watchlist state:', err);
     return res.status(500).json({ ok: false, error: 'Merkliste konnte nicht gespeichert werden.' });
+  }
+});
+
+
+app.post('/api/state/skipped', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const state = await loadUserState();
+    const set = new Set(state.skippedIds || []);
+
+    if (body.reset === true) {
+      set.clear();
+    } else {
+      if (Array.isArray(body.addIds)) {
+        for (const id of uniqueStrings(body.addIds)) set.add(id);
+      }
+      if (Array.isArray(body.removeIds)) {
+        for (const id of uniqueStrings(body.removeIds)) set.delete(id);
+      }
+      if (typeof body.itemId === 'string' && body.itemId.trim()) {
+        const itemId = body.itemId.trim();
+        if (body.skipped === true) {
+          set.add(itemId);
+        } else if (body.skipped === false) {
+          set.delete(itemId);
+        } else {
+          return res.status(400).json({ ok: false, error: 'skipped (boolean) erforderlich.' });
+        }
+      } else if (!Array.isArray(body.addIds) && !Array.isArray(body.removeIds)) {
+        return res.status(400).json({ ok: false, error: 'itemId oder reset erforderlich.' });
+      }
+    }
+
+    state.skippedIds = Array.from(set).slice(0, 500);
+    await saveUserState(state);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ ok: true, skippedIds: state.skippedIds, updatedAt: state.updatedAt });
+  } catch (err) {
+    console.error('Failed to update skipped state:', err);
+    return res.status(500).json({ ok: false, error: 'Übersprungene Liste konnte nicht gespeichert werden.' });
   }
 });
 
@@ -807,6 +851,29 @@ app.get('/api/live-tv/channels', async (_req, res) => {
       counts: { total: 0, ES: 0, DE: 0 },
       channels: [],
       error: 'Senderliste konnte nicht geladen werden.',
+    });
+  }
+});
+
+
+app.get('/api/live-tv/scan', async (req, res) => {
+  try {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const data = await scanLiveTvChannels({ force });
+    res.setHeader('Cache-Control', force ? 'no-store' : 'public, max-age=300');
+    res.json(data);
+  } catch (err) {
+    console.error('Failed to scan Live-TV channels:', err);
+    res.status(500).json({
+      ok: false,
+      scanned: 0,
+      reachableCount: 0,
+      totalAvailable: 0,
+      counts: { ES: 0, DE: 0 },
+      cached: false,
+      scannedAt: new Date().toISOString(),
+      channels: [],
+      error: 'Sendersuchlauf fehlgeschlagen.',
     });
   }
 });

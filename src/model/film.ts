@@ -76,6 +76,7 @@ export interface FeedbackEntry {
 export interface UserStateResponse {
   watchedIds: string[];
   watchlistIds: string[];
+  skippedIds?: string[];
   pinConfigured: boolean;
   pinScope: PinScope;
   updatedAt: string;

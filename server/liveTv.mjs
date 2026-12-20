@@ -483,6 +483,148 @@ export async function getLiveTvChannels() {
   return payload;
 }
 
+
+const SCAN_TTL_MS = 30 * 60 * 1000; // 30 minutes
+let scanCache = { fetchedAt: 0, data: null };
+let scanInFlight = null;
+
+async function probeStreamUrl(url) {
+  const startedAt = Date.now();
+  try {
+    const resp = await fetch(url, {
+      method: 'GET',
+      redirect: 'follow',
+      headers: {
+        'User-Agent': 'KI-Film-Scout-Player/1.0',
+        Accept: 'application/vnd.apple.mpegurl, application/x-mpegURL, */*',
+      },
+      signal: AbortSignal.timeout(3_000),
+    });
+
+    if (!resp.ok) {
+      try { await resp.body?.cancel(); } catch {}
+      return { ok: false, status: resp.status, latencyMs: Date.now() - startedAt };
+    }
+
+    const ct = String(resp.headers.get('content-type') || '').toLowerCase();
+    let looksValid =
+      ct.includes('mpegurl') ||
+      ct.includes('m3u') ||
+      ct.includes('video/') ||
+      ct.includes('octet-stream') ||
+      ct.includes('text/plain');
+
+    if (!looksValid || ct.includes('text/') || ct.includes('html')) {
+      const reader = resp.body?.getReader();
+      if (reader) {
+        try {
+          const { value } = await reader.read();
+          const head = value ? Buffer.from(value.subarray(0, 256)).toString('utf8') : '';
+          await reader.cancel();
+          if (head.includes('#EXTM3U')) {
+            looksValid = true;
+          } else if (/<html|<!doctype/i.test(head)) {
+            looksValid = false;
+          }
+        } catch {
+          try { await reader.cancel(); } catch {}
+        }
+      }
+    } else {
+      try { await resp.body?.cancel(); } catch {}
+    }
+
+    return {
+      ok: looksValid,
+      status: resp.status,
+      latencyMs: Date.now() - startedAt,
+    };
+  } catch {
+    return { ok: false, status: 0, latencyMs: Date.now() - startedAt };
+  }
+}
+
+async function runWithConcurrency(items, limit, worker) {
+  const results = new Array(items.length);
+  let cursor = 0;
+
+  async function next() {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      results[idx] = await worker(items[idx], idx);
+    }
+  }
+
+  const runners = Array.from({ length: Math.min(limit, items.length) }, () => next());
+  await Promise.all(runners);
+  return results;
+}
+
+export async function scanLiveTvChannels({ force = false } = {}) {
+  const now = Date.now();
+  if (!force && scanCache.data && now - scanCache.fetchedAt < SCAN_TTL_MS) {
+    return { ...scanCache.data, cached: true };
+  }
+
+  if (scanInFlight && !force) {
+    return scanInFlight;
+  }
+
+  const task = (async () => {
+    if (force) {
+      channelsCache = { fetchedAt: 0, data: null };
+    }
+    const listData = await getLiveTvChannels();
+    const allChannels = Array.isArray(listData.channels) ? listData.channels : [];
+    const esPool = allChannels.filter((c) => c.country === 'ES').slice(0, 26);
+    const dePool = allChannels.filter((c) => c.country === 'DE').slice(0, 20);
+    const toScan = [...esPool, ...dePool];
+
+    const probed = await runWithConcurrency(toScan, 10, async (ch) => {
+      const res = await probeStreamUrl(ch.streamUrl);
+      return { ch, res };
+    });
+
+    const reachable = [];
+    for (const item of probed) {
+      if (item && item.res.ok) {
+        reachable.push({
+          ...item.ch,
+          reachable: true,
+          latencyMs: item.res.latencyMs,
+        });
+      }
+    }
+
+    const finishedAt = Date.now();
+    const payload = {
+      ok: true,
+      scanned: toScan.length,
+      reachableCount: reachable.length,
+      totalAvailable: allChannels.length,
+      counts: {
+        ES: reachable.filter((c) => c.country === 'ES').length,
+        DE: reachable.filter((c) => c.country === 'DE').length,
+      },
+      cached: false,
+      scannedAt: new Date(finishedAt).toISOString(),
+      channels: reachable,
+    };
+
+    if (reachable.length > 0) {
+      scanCache = { fetchedAt: finishedAt, data: payload };
+    }
+    return payload;
+  })();
+
+  scanInFlight = task;
+  try {
+    return await task;
+  } finally {
+    if (scanInFlight === task) scanInFlight = null;
+  }
+}
+
 // --- Safe M3U URL Fetch Proxy ---
 function isBlockedHost(hostname) {
   const lower = String(hostname || '').toLowerCase();

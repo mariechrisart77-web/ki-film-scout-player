@@ -2,6 +2,7 @@ import type {
   AlertChannel,
   AlertsResponse,
   LiveChannel,
+  LiveScanResponse,
   ProgramAlert,
 } from '../model/liveTv';
 
@@ -10,6 +11,7 @@ const ALERTS_TOUCHED_KEY = 'kfs_program_alerts_touched_v1';
 const CUSTOM_M3U_KEY = 'kfs_custom_m3u_channels_v1';
 const NOTIFY_ENABLED_KEY = 'kfs_alerts_browser_notify_v1';
 const NOTIFIED_IDS_KEY = 'kfs_alerts_notified_ids_v1';
+const SCAN_CACHE_KEY = 'kfs_live_tv_scan_v1';
 
 export function loadLocalAlerts(): ProgramAlert[] | null {
   try {
@@ -171,4 +173,39 @@ export function parseM3uText(text: string): LiveChannel[] {
     }
   }
   return result;
+}
+
+export function loadCachedScanResult(): LiveScanResponse | null {
+  try {
+    const raw = localStorage.getItem(SCAN_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LiveScanResponse;
+    if (!parsed || !Array.isArray(parsed.channels)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedScanResult(data: LiveScanResponse): void {
+  try {
+    localStorage.setItem(SCAN_CACHE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore
+  }
+}
+
+export async function fetchLiveTvScan(force = false): Promise<LiveScanResponse | null> {
+  try {
+    const url = force ? '/api/live-tv/scan?force=1' : '/api/live-tv/scan';
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as LiveScanResponse;
+    if (data && data.ok && Array.isArray(data.channels)) {
+      saveCachedScanResult(data);
+    }
+    return data;
+  } catch {
+    return null;
+  }
 }

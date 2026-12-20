@@ -69,6 +69,23 @@ export interface LiveChannel {
   streamUrl: string;
   webUrl?: string;
   source: string;
+  reachable?: boolean;
+  latencyMs?: number;
+}
+
+export interface LiveScanResponse {
+  ok: boolean;
+  scanned: number;
+  reachableCount: number;
+  totalAvailable?: number;
+  counts?: {
+    ES: number;
+    DE: number;
+  };
+  cached?: boolean;
+  scannedAt: string;
+  channels: LiveChannel[];
+  error?: string;
 }
 
 export interface LiveChannelsResponse {

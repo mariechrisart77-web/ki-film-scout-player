@@ -11,6 +11,8 @@ import { loadWatchedIds, saveWatchedIds } from './lib/watchedStore';
 import {
   loadLocalWatchlistIds,
   saveLocalWatchlistIds,
+  loadLocalSkippedIds,
+  saveLocalSkippedIds,
   loadAutoplayPref,
   saveAutoplayPref,
   loadHideWatchedPref,
@@ -22,6 +24,9 @@ import {
   syncWatchedBulkAdd,
   syncWatchlistToggle,
   syncWatchlistBulkAdd,
+  syncSkippedToggle,
+  syncSkippedBulkAdd,
+  syncSkippedReset,
 } from './lib/userStateStore';
 import {
   buildSeriesMap,
@@ -33,8 +38,9 @@ import FilmCard from './components/FilmCard';
 import FilmDetail from './components/FilmDetail';
 import PinModal from './components/PinModal';
 import LiveTvView from './components/LiveTvView';
+import ZappingView, { type ZapSourceMix } from './components/ZappingView';
 
-type TopTab = 'films' | 'live-tv';
+type TopTab = 'films' | 'zappen' | 'live-tv';
 type AudioFilter = 'all' | 'DE' | 'ES' | 'EN_ONLY';
 type AdultMode = 'off' | 'all' | 'only';
 
@@ -67,7 +73,9 @@ const AUDIO_FILTERS: { id: AudioFilter; label: string }[] = [
 ];
 
 function readTabFromHash(): TopTab {
-  return window.location.hash === '#live-tv' ? 'live-tv' : 'films';
+  if (window.location.hash === '#live-tv') return 'live-tv';
+  if (window.location.hash === '#zappen') return 'zappen';
+  return 'films';
 }
 
 function readFilmIdFromHash(): string | null {
@@ -112,6 +120,8 @@ export default function App() {
   );
   const [watchedIds, setWatchedIds] = useState<string[]>(() => loadWatchedIds());
   const [watchlistIds, setWatchlistIds] = useState<string[]>(() => loadLocalWatchlistIds());
+  const [skippedIds, setSkippedIds] = useState<string[]>(() => loadLocalSkippedIds());
+  const [zapInitialMix, setZapInitialMix] = useState<ZapSourceMix>('all');
   const [notionConfigured, setNotionConfigured] = useState(false);
 
   // PIN state
@@ -192,6 +202,16 @@ export default function App() {
       if (localOnlyWatchlist.length > 0) {
         syncWatchlistBulkAdd(localOnlyWatchlist);
       }
+
+      const serverSkipped = Array.isArray(serverState.skippedIds) ? serverState.skippedIds : [];
+      const localSkipped = loadLocalSkippedIds();
+      const serverSkippedSet = new Set(serverSkipped);
+      const localOnlySkipped = localSkipped.filter((id) => !serverSkippedSet.has(id));
+      const mergedSkipped = saveLocalSkippedIds([...serverSkipped, ...localOnlySkipped]);
+      setSkippedIds(mergedSkipped);
+      if (localOnlySkipped.length > 0) {
+        syncSkippedBulkAdd(localOnlySkipped);
+      }
     });
   }, [fetchFilms]);
 
@@ -228,6 +248,7 @@ export default function App() {
 
   useEffect(() => {
     const onHashChange = () => {
+      setActiveTab(readTabFromHash());
       setSelectedFilmId(readFilmIdFromHash());
       setAutoStartPlayback(false);
     };
@@ -274,6 +295,22 @@ export default function App() {
       });
       return saveLocalWatchlistIds(next);
     });
+  }, []);
+
+  const handleSkipItem = useCallback((itemId: string) => {
+    setSkippedIds((prev) => {
+      if (prev.includes(itemId)) return prev;
+      const next = saveLocalSkippedIds([...prev, itemId]);
+      syncSkippedToggle(itemId, true).then((serverList) => {
+        if (serverList) setSkippedIds(saveLocalSkippedIds(serverList));
+      });
+      return next;
+    });
+  }, []);
+
+  const handleResetSkipped = useCallback(() => {
+    setSkippedIds(saveLocalSkippedIds([]));
+    syncSkippedReset();
   }, []);
 
   const handleToggleAutoplay = useCallback(() => {
@@ -500,13 +537,24 @@ export default function App() {
     if (tab === 'live-tv') {
       setSelectedFilmId(null);
       window.history.replaceState(null, '', '#live-tv');
+    } else if (tab === 'zappen') {
+      setSelectedFilmId(null);
+      window.history.replaceState(null, '', '#zappen');
     } else {
-      if (window.location.hash === '#live-tv') {
+      if (window.location.hash === '#live-tv' || window.location.hash === '#zappen') {
         window.history.replaceState(null, '', window.location.pathname + window.location.search);
       }
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleStartZapping = useCallback(
+    (mix: ZapSourceMix = 'all') => {
+      setZapInitialMix(mix);
+      handleSwitchTab('zappen');
+    },
+    [handleSwitchTab]
+  );
 
   const ratedCount = Object.keys(feedbackMap).length;
   const fullPlayerLocked = pinConfigured && pinScope === 'all' && !pinUnlocked;
@@ -555,6 +603,14 @@ export default function App() {
               onClick={() => handleSwitchTab('films')}
             >
               🎬 KI-Filme
+            </button>
+            <button
+              type="button"
+              className={`topTabBtn topTabBtn--zap ${activeTab === 'zappen' ? 'topTabBtn--active' : ''}`}
+              aria-pressed={activeTab === 'zappen'}
+              onClick={() => handleSwitchTab('zappen')}
+            >
+              ⚡ Zappen
             </button>
             <button
               type="button"
@@ -662,7 +718,26 @@ export default function App() {
         )}
 
         {activeTab === 'live-tv' ? (
-          <LiveTvView />
+          <LiveTvView onStartZapping={handleStartZapping} />
+        ) : activeTab === 'zappen' ? (
+          <ZappingView
+            films={films}
+            adultMode={adultMode}
+            feedbackMap={feedbackMap}
+            watchedIds={watchedIds}
+            watchlistIds={watchlistIds}
+            skippedIds={skippedIds}
+            initialMix={zapInitialMix}
+            onFeedbackSaved={handleFeedbackSaved}
+            onToggleWatchlist={handleToggleWatchlist}
+            onToggleWatched={handleToggleWatched}
+            onSkipItem={handleSkipItem}
+            onResetSkipped={handleResetSkipped}
+            onOpenFilmDetail={(film) => {
+              setActiveTab('films');
+              handleSelectFilm(film, false);
+            }}
+          />
         ) : loading ? (
           <div className="skeletonGrid" aria-label="Filme werden geladen">
             {Array.from({ length: 6 }).map((_, idx) => (

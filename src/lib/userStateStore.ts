@@ -1,6 +1,7 @@
 import type { UserStateResponse } from '../model/film';
 
 const WATCHLIST_KEY = 'ki-film-scout-watchlist-v1';
+const SKIPPED_KEY = 'ki-film-scout-skipped-v1';
 const AUTOPLAY_KEY = 'ki-film-scout-autoplay-v1';
 const HIDE_WATCHED_KEY = 'ki-film-scout-hide-watched-v1';
 const PIN_TOKEN_KEY = 'ki-film-scout-pin-token-v1';
@@ -87,6 +88,7 @@ export async function fetchServerUserState(): Promise<UserStateResponse | null> 
     return {
       watchedIds: Array.isArray(data.watchedIds) ? data.watchedIds : [],
       watchlistIds: Array.isArray(data.watchlistIds) ? data.watchlistIds : [],
+      skippedIds: Array.isArray(data.skippedIds) ? data.skippedIds : [],
       pinConfigured: Boolean(data.pinConfigured),
       pinScope: data.pinScope === 'adult' || data.pinScope === 'all' ? data.pinScope : 'off',
       updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
@@ -153,6 +155,73 @@ export async function syncWatchlistBulkAdd(addIds: string[]): Promise<string[] |
     if (!res.ok) return null;
     const data = (await res.json()) as { ok?: boolean; watchlistIds?: string[] };
     return Array.isArray(data.watchlistIds) ? data.watchlistIds : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadLocalSkippedIds(): string[] {
+  try {
+    const raw = window.localStorage.getItem(SKIPPED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalSkippedIds(ids: string[]): string[] {
+  const unique = Array.from(new Set(ids));
+  try {
+    window.localStorage.setItem(SKIPPED_KEY, JSON.stringify(unique));
+  } catch {
+    // ignore quota errors
+  }
+  return unique;
+}
+
+export async function syncSkippedToggle(itemId: string, skipped: boolean): Promise<string[] | null> {
+  try {
+    const res = await fetch('/api/state/skipped', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId, skipped }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; skippedIds?: string[] };
+    return Array.isArray(data.skippedIds) ? data.skippedIds : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncSkippedBulkAdd(addIds: string[]): Promise<string[] | null> {
+  if (addIds.length === 0) return null;
+  try {
+    const res = await fetch('/api/state/skipped', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ addIds }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; skippedIds?: string[] };
+    return Array.isArray(data.skippedIds) ? data.skippedIds : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function syncSkippedReset(): Promise<string[] | null> {
+  try {
+    const res = await fetch('/api/state/skipped', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reset: true }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ok?: boolean; skippedIds?: string[] };
+    return Array.isArray(data.skippedIds) ? data.skippedIds : null;
   } catch {
     return null;
   }
