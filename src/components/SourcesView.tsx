@@ -218,7 +218,7 @@ export default function SourcesView({
         )}
       </div>
       <footer className="sourcesVersionFooter" aria-label="App-Version">
-        KinoFlow · v13
+        KinoFlow · v14
       </footer>
     </section>
   );

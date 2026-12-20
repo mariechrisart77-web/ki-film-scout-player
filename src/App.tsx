@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import './App.css';
 import './kinoflow.css';
 import type { CustomSource, FeedbackEntry, Film, PlaybackProgressEntry, SortOption } from './model/film';
@@ -48,6 +49,7 @@ import {
   ratingRank,
 } from './lib/filmUtils';
 import FilmCard from './components/FilmCard';
+import Thumb from './components/Thumb';
 import FilmDetail from './components/FilmDetail';
 import FilmWallOverlay from './components/FilmWallOverlay';
 import LiveTvView from './components/LiveTvView';
@@ -58,6 +60,32 @@ type TopTab = 'films' | 'zappen' | 'live-tv' | 'sources';
 type MiniOwnerTab = 'films' | 'zappen' | 'live-tv' | null;
 type AudioFilter = 'all' | 'DE' | 'ES' | 'EN_ONLY';
 type AdultMode = 'off' | 'all' | 'only';
+
+const CANONICAL_GENRES = [
+  'Alle',
+  'Action & Sci-Fi',
+  'Thriller & Horror',
+  'Drama & Fantasy',
+  '18+ Realistisch',
+  '18+ Manhwa / Animiert',
+] as const;
+
+function normalizeFilmGenre(film: Film): string {
+  const g = (film.genre || '').toLowerCase();
+  if (film.adult || g.includes('18+')) {
+    if (g.includes('manhwa') || g.includes('animiert') || g.includes('anime')) {
+      return '18+ Manhwa / Animiert';
+    }
+    return '18+ Realistisch';
+  }
+  if (g.includes('thriller') || g.includes('horror') || g.includes('dystopie')) {
+    return 'Thriller & Horror';
+  }
+  if (g.includes('sci-fi') || g.includes('action')) {
+    return 'Action & Sci-Fi';
+  }
+  return 'Drama & Fantasy';
+}
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -118,6 +146,8 @@ export default function App() {
   const [audioFilter, setAudioFilter] = useState<AudioFilter>('all');
   const [adultMode, setAdultMode] = useState<AdultMode>('all');
   const [filmWallOpen, setFilmWallOpen] = useState(false);
+  const [liveWallSignal, setLiveWallSignal] = useState(0);
+  const [filmFilterSheetOpen, setFilmFilterSheetOpen] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>('recommended');
   const [watchlistOnly, setWatchlistOnly] = useState(false);
   const [hideWatched, setHideWatched] = useState<boolean>(() => loadHideWatchedPref());
@@ -435,21 +465,9 @@ export default function App() {
   }, [refreshing, watchedIds, films, selectedFilmId, handleBack]);
 
   const genres = useMemo(() => {
-    const pool = films.filter((f) => {
-      if (adultMode === 'off') return !f.adult;
-      if (adultMode === 'only') return Boolean(f.adult);
-      return true;
-    });
-    const sfwGenres = Array.from(
-      new Set(pool.map((f) => f.genre).filter((g) => g && !isAdultGenre(g)))
-    );
-    const adultGenres =
-      adultMode === 'off'
-        ? []
-        : Array.from(new Set(films.filter((f) => f.adult).map((f) => f.genre).filter(Boolean)));
-    if (adultMode === 'only') return ['Alle', ...adultGenres];
-    return ['Alle', ...sfwGenres, ...adultGenres];
-  }, [films, adultMode]);
+    const present = new Set(films.map((f) => normalizeFilmGenre(f)));
+    return CANONICAL_GENRES.filter((g) => g === 'Alle' || present.has(g));
+  }, [films]);
 
   const applyAdultMode = useCallback((mode: AdultMode) => {
     setAdultMode(mode);
@@ -469,7 +487,7 @@ export default function App() {
     const list = films.filter((film) => {
       if (adultMode === 'off' && film.adult) return false;
       if (adultMode === 'only' && !film.adult) return false;
-      if (genreFilter !== 'Alle' && film.genre !== genreFilter) return false;
+      if (genreFilter !== 'Alle' && normalizeFilmGenre(film) !== genreFilter) return false;
       if (watchlistOnly && !watchlistIds.includes(film.id)) return false;
       if (hideWatched && watchedIds.includes(film.id)) return false;
       if (!film.adult) {
@@ -523,6 +541,53 @@ export default function App() {
     sortBy,
     feedbackMap,
   ]);
+
+  const activeFilmFilterCount = useMemo(() => {
+    let n = 0;
+    if (genreFilter !== 'Alle') n++;
+    if (audioFilter !== 'all') n++;
+    if (watchlistOnly) n++;
+    if (hideWatched) n++;
+    if (adultMode === 'only') n++;
+    if (sortBy !== 'recommended') n++;
+    return n;
+  }, [genreFilter, audioFilter, watchlistOnly, hideWatched, adultMode, sortBy]);
+
+  const hasActiveFilmFilters = search.trim().length > 0 || activeFilmFilterCount > 0;
+
+  const filmShelves = useMemo(() => {
+    const shelves: { id: string; title: string; items: Film[] }[] = [];
+    const actionSciFi = films.filter((f) => !f.adult && normalizeFilmGenre(f) === 'Action & Sci-Fi');
+    const thrillerHorror = films.filter((f) => !f.adult && normalizeFilmGenre(f) === 'Thriller & Horror');
+    const withDe = films.filter(
+      (f) => !f.adult && (f.audioTracks.includes('DE') || f.language.toLowerCase().includes('deutsch'))
+    );
+    const withEs = films.filter(
+      (f) => !f.adult && (f.audioTracks.includes('ES') || f.language.toLowerCase().includes('span'))
+    );
+    const adultFilms = films.filter((f) => f.adult);
+    const dramaFantasy = films.filter((f) => !f.adult && normalizeFilmGenre(f) === 'Drama & Fantasy');
+
+    if (actionSciFi.length > 0) shelves.push({ id: 'action', title: '🔥 Action & Sci-Fi', items: actionSciFi });
+    if (thrillerHorror.length > 0) shelves.push({ id: 'thriller', title: '🔪 Thriller & Mystery', items: thrillerHorror });
+    if (withDe.length > 0) shelves.push({ id: 'de', title: '🇩🇪 Mit DE-Ton', items: withDe });
+    if (withEs.length > 0) shelves.push({ id: 'es', title: '🇪🇸 Spanisch', items: withEs });
+    if (adultFilms.length > 0) shelves.push({ id: 'adult', title: '🔞 18+ Auswahl', items: adultFilms });
+    if (dramaFantasy.length > 0) shelves.push({ id: 'drama', title: '🎭 Drama & Fantasy', items: dramaFantasy });
+    if (films.length > 0) shelves.push({ id: 'all', title: '🎬 Alle Filme', items: films });
+    return shelves;
+  }, [films]);
+
+  const resetFilmFilters = useCallback(() => {
+    setSearch('');
+    setGenreFilter('Alle');
+    setAudioFilter('all');
+    setWatchlistOnly(false);
+    setHideWatched(false);
+    saveHideWatchedPref(false);
+    changeAdultMode('all');
+    setSortBy('recommended');
+  }, [changeAdultMode]);
 
   const selectedFilm = useMemo(
     () => (selectedFilmId ? films.find((f) => f.id === selectedFilmId) ?? null : null),
@@ -765,6 +830,23 @@ export default function App() {
           )}
 
           <div className="headerActions">
+            {(activeTab === 'live-tv' || activeTab === 'films') && (
+              <button
+                type="button"
+                className="headerWallBtn"
+                onClick={() => {
+                  if (activeTab === 'live-tv') {
+                    setLiveWallSignal((n) => n + 1);
+                  } else {
+                    setFilmWallOpen(true);
+                  }
+                }}
+                aria-label={activeTab === 'live-tv' ? '8er-Live-Wall öffnen' : '8er-Film-Wall öffnen'}
+                title={activeTab === 'live-tv' ? '8 Live-Sender als Kachel-Wall' : '8 Filme als Kachel-Wall'}
+              >
+                ▦ 8er
+              </button>
+            )}
             {activeTab === 'films' && (
             <button
               type="button"
@@ -840,6 +922,7 @@ export default function App() {
             playbackProgress={playbackProgress}
             onSaveProgress={handleSaveProgress}
             onClearProgress={handleClearProgress}
+            openWallSignal={liveWallSignal}
           />
         )}
 
@@ -1007,164 +1090,290 @@ export default function App() {
               </section>
             )}
 
-            <section className="filterBar" aria-label="Filter und Sortierung">
-              <div className="filterRow">
-                <div className="filterPills">
-                  {genres.map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      className={`filterPill ${genreFilter === g ? 'filterPill--active' : ''} ${
-                        isAdultGenre(g) ? 'filterPill--adult' : ''
-                      }`}
-                      onClick={() => setGenreFilter(g)}
-                    >
-                      {g}
-                    </button>
-                  ))}
-                </div>
+            <div className="kfFilmTopBar">
+              <div className="kfFilmSearch">
+                <span className="kfFilmSearch__icon" aria-hidden="true">🔍</span>
+                <input
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filme durchsuchen…"
+                  aria-label="Filme durchsuchen"
+                  className="kfFilmSearch__input"
+                />
+                {search && (
+                  <button
+                    type="button"
+                    className="kfFilmSearch__clear"
+                    onClick={() => setSearch('')}
+                    aria-label="Suche leeren"
+                  >
+                    ✕
+                  </button>
+                )}
               </div>
 
-              <div className="filterRow filterRow--secondary">
-                <div className="filterPills">
-                  {AUDIO_FILTERS.map((af) => (
-                    <button
-                      key={af.id}
-                      type="button"
-                      className={`filterPill filterPill--subtle ${
-                        audioFilter === af.id ? 'filterPill--active' : ''
-                      }`}
-                      onClick={() => setAudioFilter(af.id)}
-                    >
-                      {af.label}
-                    </button>
-                  ))}
-
-                  <button
-                    type="button"
-                    className={`filterPill filterPill--bookmark ${
-                      watchlistOnly ? 'filterPill--bookmarkActive' : ''
-                    }`}
-                    aria-pressed={watchlistOnly}
-                    onClick={() => setWatchlistOnly((v) => !v)}
-                  >
-                    🔖 Merkliste ({watchlistInCatalogCount})
-                  </button>
-
-                  <button
-                    type="button"
-                    className={`filterPill filterPill--hideWatched ${
-                      hideWatched ? 'filterPill--hideWatchedActive' : ''
-                    }`}
-                    aria-pressed={hideWatched}
-                    onClick={handleToggleHideWatched}
-                  >
-                    {hideWatched ? '✓ ' : ''}Gesehen ausblenden ({watchedInCatalogCount})
-                  </button>
-                </div>
-
-                <div className="filterRightControls">
-                  <select
-                    className="sortSelect"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                    aria-label="Filme sortieren"
-                  >
-                    {SORT_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-
-                  {adultCount > 0 && (
-                    <button
-                      type="button"
-                      className={`filterPill filterPill--adult ${
-                        adultMode === 'only' ? 'filterPill--active' : ''
-                      }`}
-                      aria-pressed={adultMode === 'only'}
-                      onClick={() => changeAdultMode(adultMode === 'only' ? 'all' : 'only')}
-                    >
-                      🔞 18+ ({adultCount})
-                    </button>
-                  )}
-
-                  <button
-                    type="button"
-                    className="filmWallBtn"
-                    onClick={() => setFilmWallOpen(true)}
-                    aria-label="8er-Film-Wall öffnen"
-                    title="8 Filme gleichzeitig als Kachel-Übersicht"
-                  >
-                    🎬 8er-Wall
-                  </button>
-                </div>
-              </div>
-            </section>
-
-            <div className="resultsHeader">
-              <span className="resultsCount">
-                {filteredFilms.length} {filteredFilms.length === 1 ? 'Titel' : 'Titel'}
-                {adultMode === 'only' ? ' · 🔞 18+' : ''}
-                {watchlistOnly ? ' auf deiner Merkliste' : ''}
-                {hideWatched ? ' (gesehene ausgeblendet)' : ''}
-              </span>
               <button
                 type="button"
-                className="filmWallBtn filmWallBtn--compact"
-                onClick={() => setFilmWallOpen(true)}
+                className={`kfFilmFilterBtn ${activeFilmFilterCount > 0 ? 'kfFilmFilterBtn--active' : ''}`}
+                onClick={() => setFilmFilterSheetOpen(true)}
+                aria-label="Filme filtern und sortieren"
               >
-                🎬 8er-Wall
+                🎚 Filter{activeFilmFilterCount > 0 ? ` (${activeFilmFilterCount})` : ''}
+              </button>
+
+              <button
+                type="button"
+                className="kfFilmRefreshBtn"
+                onClick={handleRefreshCatalog}
+                disabled={refreshing || loading}
+                aria-label="Katalog aktualisieren"
+                title="Neue Filme laden & alte raus"
+              >
+                {refreshing ? '⏳' : '🔄'}
               </button>
             </div>
 
-            {filteredFilms.length === 0 ? (
-              <div className="stateBox">
-                <div className="stateBox__icon">🎬</div>
-                <h2>Keine Treffer für diese Filter</h2>
-                <p>
-                  {watchlistOnly
-                    ? 'Auf deiner Merkliste sind mit den aktuellen Filtern noch keine Titel.'
-                    : 'Setze Suche oder Filter zurück, um alle kuratierten Titel zu sehen.'}
-                </p>
-                <button
-                  type="button"
-                  className="primaryCta"
-                  onClick={() => {
-                    setSearch('');
-                    setGenreFilter('Alle');
-                    setAudioFilter('all');
-                    setWatchlistOnly(false);
-                    setHideWatched(false);
-                    saveHideWatchedPref(false);
-                  }}
-                >
-                  Filter zurücksetzen
-                </button>
+            {!hasActiveFilmFilters ? (
+              <div className="kfFilmShelves" aria-label="Film-Kategorien">
+                {filmShelves.map((shelf) => (
+                  <section key={shelf.id} className="kfShelfSection" aria-label={shelf.title}>
+                    <div className="kfShelfSection__head">
+                      <h2 className="kfShelfSection__title">{shelf.title}</h2>
+                      <span className="kfShelfSection__count">{shelf.items.length}</span>
+                    </div>
+                    <div className="kfShelfRow">
+                      {shelf.items.map((film) => {
+                        const prog = playbackProgress[film.id];
+                        const hasRes = isResumableProgress(prog);
+                        const pct = hasRes ? progressPercent(prog) : 0;
+                        const langTag =
+                          film.audioTracks.filter((t) => t === 'DE' || t === 'ES').join('·') ||
+                          film.language.slice(0, 2).toUpperCase();
+                        const isWatched = watchedIds.includes(film.id);
+                        return (
+                          <button
+                            key={`${shelf.id}-${film.id}`}
+                            type="button"
+                            className={`kfShelfCard ${isWatched ? 'kfShelfCard--watched' : ''}`}
+                            onClick={() => handleSelectFilm(film, false)}
+                          >
+                            <div className="kfShelfCard__thumbWrap">
+                              <Thumb film={film} className="kfShelfCard__thumb" />
+                              <div className="kfShelfCard__badges">
+                                {film.adult && <span className="kfShelfBadge kfShelfBadge--adult">18+</span>}
+                                <span className="kfShelfBadge">{langTag}</span>
+                              </div>
+                              {film.duration && (
+                                <span className="kfShelfCard__dur">{film.duration}</span>
+                              )}
+                              {hasRes && (
+                                <span className="resumeBarTrack" aria-hidden="true">
+                                  <span className="resumeBarFill" style={{ width: `${pct}%` }} />
+                                </span>
+                              )}
+                            </div>
+                            <span className="kfShelfCard__title">{film.title}</span>
+                            <span className="kfShelfCard__meta">
+                              {film.year} · {film.creator}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                ))}
               </div>
             ) : (
-              <section className="filmGrid" aria-label="Filmliste">
-                {filteredFilms.map((film) => {
-                  const sInfo = extractSeriesInfo(film);
-                  const sGroup = sInfo ? seriesMap.get(sInfo.seriesKey) : undefined;
-                  return (
-                    <FilmCard
-                      key={film.id}
-                      film={film}
-                      feedback={feedbackMap[film.id]}
-                      watched={watchedIds.includes(film.id)}
-                      saved={watchlistIds.includes(film.id)}
-                      progress={playbackProgress[film.id]}
-                      seriesCount={sGroup && sGroup.items.length >= 2 ? sGroup.items.length : undefined}
-                      onSelect={(f) => handleSelectFilm(f, false)}
-                      onToggleWatched={handleToggleWatched}
-                      onToggleWatchlist={handleToggleWatchlist}
-                    />
-                  );
-                })}
-              </section>
+              <>
+                <div className="kfActiveFilterBar">
+                  <span className="kfActiveFilterBar__count">
+                    {filteredFilms.length} {filteredFilms.length === 1 ? 'Treffer' : 'Treffer'}
+                    {genreFilter !== 'Alle' ? ` · ${genreFilter}` : ''}
+                    {adultMode === 'only' ? ' · 🔞 18+' : ''}
+                    {watchlistOnly ? ' · 🔖 Merkliste' : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="kfActiveFilterBar__reset"
+                    onClick={resetFilmFilters}
+                  >
+                    ✕ Zurücksetzen
+                  </button>
+                </div>
+
+                {filteredFilms.length === 0 ? (
+                  <div className="stateBox">
+                    <div className="stateBox__icon">🎬</div>
+                    <h2>Keine Treffer für diese Filter</h2>
+                    <p>
+                      {watchlistOnly
+                        ? 'Auf deiner Merkliste sind mit den aktuellen Filtern noch keine Titel.'
+                        : 'Setze Suche oder Filter zurück, um alle kuratierten Titel zu sehen.'}
+                    </p>
+                    <button type="button" className="primaryCta" onClick={resetFilmFilters}>
+                      Filter zurücksetzen
+                    </button>
+                  </div>
+                ) : (
+                  <section className="filmGrid" aria-label="Filmliste">
+                    {filteredFilms.map((film) => {
+                      const sInfo = extractSeriesInfo(film);
+                      const sGroup = sInfo ? seriesMap.get(sInfo.seriesKey) : undefined;
+                      return (
+                        <FilmCard
+                          key={film.id}
+                          film={film}
+                          feedback={feedbackMap[film.id]}
+                          watched={watchedIds.includes(film.id)}
+                          saved={watchlistIds.includes(film.id)}
+                          progress={playbackProgress[film.id]}
+                          seriesCount={
+                            sGroup && sGroup.items.length >= 2 ? sGroup.items.length : undefined
+                          }
+                          onSelect={(f) => handleSelectFilm(f, false)}
+                          onToggleWatched={handleToggleWatched}
+                          onToggleWatchlist={handleToggleWatchlist}
+                        />
+                      );
+                    })}
+                  </section>
+                )}
+              </>
             )}
+
+            {filmFilterSheetOpen &&
+              typeof document !== 'undefined' &&
+              createPortal(
+                <div
+                  className="kfSheetBackdrop"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Filme filtern und sortieren"
+                  onClick={() => setFilmFilterSheetOpen(false)}
+                >
+                  <div className="kfSheet" onClick={(e) => e.stopPropagation()}>
+                    <div className="kfSheet__handle" aria-hidden="true" />
+                    <div className="kfSheet__header">
+                      <div className="kfSheet__titleWrap">
+                        <span className="kfSheet__eyebrow">Filme</span>
+                        <h3 className="kfSheet__title">Filter &amp; Sortierung</h3>
+                      </div>
+                      <button
+                        type="button"
+                        className="kfSheet__close"
+                        onClick={() => setFilmFilterSheetOpen(false)}
+                        aria-label="Filter schließen"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div className="kfSheet__body kfFilterSheetBody">
+                      <div className="kfFilterGroup">
+                        <span className="kfFilterGroup__label">Genre</span>
+                        <div className="kfFilterPills">
+                          {genres.map((g) => (
+                            <button
+                              key={g}
+                              type="button"
+                              className={`filterPill ${genreFilter === g ? 'filterPill--active' : ''} ${
+                                isAdultGenre(g) ? 'filterPill--adult' : ''
+                              }`}
+                              onClick={() => setGenreFilter(g)}
+                            >
+                              {isAdultGenre(g) ? `🔞 ${g}` : g}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="kfFilterGroup">
+                        <span className="kfFilterGroup__label">Tonspur / Sprache</span>
+                        <div className="kfFilterPills">
+                          {AUDIO_FILTERS.map((af) => (
+                            <button
+                              key={af.id}
+                              type="button"
+                              className={`filterPill ${audioFilter === af.id ? 'filterPill--active' : ''}`}
+                              onClick={() => setAudioFilter(af.id)}
+                            >
+                              {af.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="kfFilterGroup">
+                        <span className="kfFilterGroup__label">Auswahl</span>
+                        <div className="kfFilterPills">
+                          <button
+                            type="button"
+                            className={`filterPill ${watchlistOnly ? 'filterPill--active' : ''}`}
+                            aria-pressed={watchlistOnly}
+                            onClick={() => setWatchlistOnly((v) => !v)}
+                          >
+                            🔖 Merkliste ({watchlistInCatalogCount})
+                          </button>
+                          <button
+                            type="button"
+                            className={`filterPill ${hideWatched ? 'filterPill--active' : ''}`}
+                            aria-pressed={hideWatched}
+                            onClick={handleToggleHideWatched}
+                          >
+                            {hideWatched ? '✓ ' : ''}Gesehen ausblenden ({watchedInCatalogCount})
+                          </button>
+                          {adultCount > 0 && (
+                            <button
+                              type="button"
+                              className={`filterPill filterPill--adult ${
+                                adultMode === 'only' ? 'filterPill--active' : ''
+                              }`}
+                              aria-pressed={adultMode === 'only'}
+                              onClick={() => changeAdultMode(adultMode === 'only' ? 'all' : 'only')}
+                            >
+                              🔞 Nur 18+ ({adultCount})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="kfFilterGroup">
+                        <span className="kfFilterGroup__label">Sortierung</span>
+                        <div className="kfFilterPills">
+                          {SORT_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              className={`filterPill ${sortBy === opt.id ? 'filterPill--active' : ''}`}
+                              onClick={() => setSortBy(opt.id as SortOption)}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="kfFilterSheetActions">
+                        <button
+                          type="button"
+                          className="kfFilterSheetBtn kfFilterSheetBtn--ghost"
+                          onClick={resetFilmFilters}
+                        >
+                          Zurücksetzen
+                        </button>
+                        <button
+                          type="button"
+                          className="kfFilterSheetBtn kfFilterSheetBtn--primary"
+                          onClick={() => setFilmFilterSheetOpen(false)}
+                        >
+                          Fertig ({filteredFilms.length})
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>,
+                document.body
+              )}
           </>
         )}
       </main>

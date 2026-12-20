@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import type { LiveChannel } from '../model/liveTv';
@@ -19,6 +19,7 @@ interface LiveWallTileProps {
   isCurrent: boolean;
   isFavorite: boolean;
   onSelect: () => void;
+  onError: (channelId: string) => void;
 }
 
 function LiveWallTile({
@@ -27,9 +28,13 @@ function LiveWallTile({
   isCurrent,
   isFavorite,
   onSelect,
+  onError,
 }: LiveWallTileProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'playing' | 'error'>('loading');
+  const reportedErrorRef = useRef(false);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -38,12 +43,23 @@ function LiveWallTile({
     let cancelled = false;
     let hls: Hls | null = null;
     let timeoutId: number | null = null;
+    reportedErrorRef.current = false;
     setStatus('loading');
 
     const clearErrTimeout = () => {
       if (timeoutId !== null) {
         window.clearTimeout(timeoutId);
         timeoutId = null;
+      }
+    };
+
+    const triggerError = () => {
+      if (cancelled) return;
+      clearErrTimeout();
+      setStatus('error');
+      if (!reportedErrorRef.current) {
+        reportedErrorRef.current = true;
+        onErrorRef.current(channel.id);
       }
     };
 
@@ -57,35 +73,36 @@ function LiveWallTile({
       setStatus('playing');
     };
 
-    const onError = () => {
-      if (cancelled) return;
-      clearErrTimeout();
-      setStatus('error');
-    };
-
     video.muted = true;
     video.defaultMuted = true;
     video.addEventListener('loadedmetadata', onLoadedMetadata);
     video.addEventListener('playing', onPlaying);
     video.addEventListener('loadeddata', onPlaying);
-    video.addEventListener('error', onError);
+    video.addEventListener('error', triggerError);
 
     const startStream = () => {
       if (cancelled) return;
 
       timeoutId = window.setTimeout(() => {
         if (!cancelled) {
-          setStatus((prev) => (prev === 'loading' ? 'error' : prev));
+          setStatus((prev) => {
+            if (prev === 'loading') {
+              if (!reportedErrorRef.current) {
+                reportedErrorRef.current = true;
+                onErrorRef.current(channel.id);
+              }
+              return 'error';
+            }
+            return prev;
+          });
         }
-      }, 9000);
+      }, 8000);
 
       const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
       if (canNativeHls) {
         video.src = channel.streamUrl;
         video.load();
-        video.play().catch(() => {
-          // Autoplay muted retry handled by browser
-        });
+        video.play().catch(() => {});
       } else if (Hls.isSupported()) {
         hls = new Hls({
           enableWorker: true,
@@ -93,9 +110,9 @@ function LiveWallTile({
           startLevel: 0,
           maxBufferLength: 6,
           maxMaxBufferLength: 10,
-          manifestLoadingTimeOut: 6000,
-          levelLoadingTimeOut: 6000,
-          fragLoadingTimeOut: 8000,
+          manifestLoadingTimeOut: 5500,
+          levelLoadingTimeOut: 5500,
+          fragLoadingTimeOut: 7000,
         });
         hls.autoLevelCapping = 0;
         hls.loadSource(channel.streamUrl);
@@ -107,13 +124,11 @@ function LiveWallTile({
         });
         hls.on(Hls.Events.ERROR, (_ev, data) => {
           if (data.fatal && !cancelled) {
-            clearErrTimeout();
-            setStatus('error');
+            triggerError();
           }
         });
       } else {
-        clearErrTimeout();
-        setStatus('error');
+        triggerError();
       }
     };
 
@@ -130,7 +145,7 @@ function LiveWallTile({
       video.removeEventListener('loadedmetadata', onLoadedMetadata);
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('loadeddata', onPlaying);
-      video.removeEventListener('error', onError);
+      video.removeEventListener('error', triggerError);
       if (hls) {
         try {
           hls.destroy();
@@ -147,7 +162,7 @@ function LiveWallTile({
         // ignore
       }
     };
-  }, [channel.streamUrl, staggerDelayMs]);
+  }, [channel.id, channel.streamUrl, staggerDelayMs]);
 
   const flag = channel.country === 'ES' ? '🇪🇸' : channel.country === 'DE' ? '🇩🇪' : '📁';
 
@@ -202,12 +217,9 @@ export default function LiveWallOverlay({
   onSelectChannel,
   onClose,
 }: LiveWallOverlayProps) {
-  const [page, setPage] = useState(0);
-
+  const pageSize = 8;
   const favIdSet = useMemo(() => new Set(favoriteChannels.map((c) => c.id)), [favoriteChannels]);
 
-  // Order: when a specific filter (e.g. 🔞 18+ or category) is active, show those filtered channels directly;
-  // otherwise put user favorites first, followed by active live channels without duplicates.
   const orderedPool = useMemo(() => {
     const seen = new Set<string>();
     const out: LiveChannel[] = [];
@@ -228,29 +240,95 @@ export default function LiveWallOverlay({
     return out;
   }, [favoriteChannels, channels, prioritizeFiltered]);
 
-  const pageSize = 8;
-  const totalPages = Math.max(1, Math.ceil(orderedPool.length / pageSize));
+  const channelById = useMemo(() => {
+    const map = new Map<string, LiveChannel>();
+    for (const ch of orderedPool) map.set(ch.id, ch);
+    return map;
+  }, [orderedPool]);
+
+  const [page, setPage] = useState(0);
+  const [failedIds, setFailedIds] = useState<string[]>([]);
+  const [slotIds, setSlotIds] = useState<string[]>(() =>
+    orderedPool.slice(0, pageSize).map((c) => c.id)
+  );
+  const [swappedCount, setSwappedCount] = useState(0);
+
+  // Re-initialize slots when page or pool changes
+  const healthyPool = useMemo(() => {
+    const failedSet = new Set(failedIds);
+    const healthy = orderedPool.filter((c) => !failedSet.has(c.id));
+    return healthy.length > 0 ? healthy : orderedPool;
+  }, [orderedPool, failedIds]);
+
+  const totalPages = Math.max(1, Math.ceil(healthyPool.length / pageSize));
   const safePage = page % totalPages;
-  const startIdx = safePage * pageSize;
-  const visibleTiles = orderedPool.slice(startIdx, startIdx + pageSize);
+
+  useEffect(() => {
+    const start = (page % Math.max(1, Math.ceil(orderedPool.length / pageSize))) * pageSize;
+    const failedSet = new Set(failedIds);
+    const candidates = orderedPool.filter((c) => !failedSet.has(c.id));
+    const pool = candidates.length > 0 ? candidates : orderedPool;
+    const nextSlots: string[] = [];
+    for (let i = 0; i < Math.min(pageSize, pool.length); i++) {
+      nextSlots.push(pool[(start + i) % pool.length].id);
+    }
+    setSlotIds(nextSlots);
+    // Only reset on page or orderedPool change (not on every failedIds swap)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, orderedPool]);
+
+  const handleTileError = useCallback(
+    (failedId: string) => {
+      setFailedIds((prevFailed) => {
+        const nextFailed = prevFailed.includes(failedId) ? prevFailed : [...prevFailed, failedId];
+        const failedSet = new Set(nextFailed);
+
+        setSlotIds((prevSlots) => {
+          const slotIdx = prevSlots.indexOf(failedId);
+          if (slotIdx === -1) return prevSlots;
+          const activeSet = new Set(prevSlots);
+          const replacement = orderedPool.find(
+            (c) => !failedSet.has(c.id) && !activeSet.has(c.id)
+          );
+          if (!replacement) return prevSlots;
+          const updated = [...prevSlots];
+          updated[slotIdx] = replacement.id;
+          setSwappedCount((n) => n + 1);
+          return updated;
+        });
+
+        return nextFailed;
+      });
+    },
+    [orderedPool]
+  );
+
+  const visibleTiles = useMemo(
+    () =>
+      slotIds
+        .map((id) => channelById.get(id))
+        .filter((c): c is LiveChannel => Boolean(c)),
+    [slotIds, channelById]
+  );
 
   const favCountInSlice = visibleTiles.filter((c) => favIdSet.has(c.id)).length;
   const subtitle = useMemo(() => {
+    const swapHint = swappedCount > 0 ? ` · ${swappedCount} Offline ersetzt` : '';
     if (prioritizeFiltered) {
-      return `${visibleTiles.length} gefilterte Sender · stumm · Tipp zum Auswählen`;
+      return `${visibleTiles.length} gefilterte Sender · stumm${swapHint}`;
     }
     if (safePage === 0) {
       if (favCountInSlice >= visibleTiles.length && favCountInSlice > 0) {
-        return `Deine ${favCountInSlice} Favoriten · stumm`;
+        return `Deine ${favCountInSlice} Favoriten · stumm${swapHint}`;
       }
       if (favCountInSlice > 0) {
         const extra = visibleTiles.length - favCountInSlice;
-        return `Deine Favoriten (${favCountInSlice}) + ${extra} Live-Tipps · stumm`;
+        return `Favoriten (${favCountInSlice}) + ${extra} Live-Tipps${swapHint}`;
       }
-      return `Top ${visibleTiles.length} Live-Sender · stumm`;
+      return `Top ${visibleTiles.length} Live-Sender · stumm${swapHint}`;
     }
-    return `Sender ${startIdx + 1}–${startIdx + visibleTiles.length} von ${orderedPool.length} · stumm`;
-  }, [prioritizeFiltered, safePage, favCountInSlice, visibleTiles.length, startIdx, orderedPool.length]);
+    return `Seite ${safePage + 1}/${totalPages} · ${orderedPool.length} Sender${swapHint}`;
+  }, [prioritizeFiltered, safePage, favCountInSlice, visibleTiles.length, totalPages, orderedPool.length, swappedCount]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -271,7 +349,7 @@ export default function LiveWallOverlay({
       <div className="kfWallSheet" onClick={(e) => e.stopPropagation()}>
         <header className="kfWallHeader">
           <div className="kfWallHeader__titleWrap">
-            <h2 className="kfWallHeader__title">{titleOverride || '📺 8er-Live-Wall'}</h2>
+            <h2 className="kfWallHeader__title">{titleOverride || '▦ 8er-Live-Wall'}</h2>
             <span className="kfWallHeader__sub">{subtitle}</span>
           </div>
           <div className="kfWallHeader__actions">
@@ -279,7 +357,7 @@ export default function LiveWallOverlay({
               <button
                 type="button"
                 className="kfWallBtn kfWallBtn--next"
-                onClick={() => setPage((p) => (p + 1) % totalPages)}
+                onClick={() => setPage((p) => p + 1)}
               >
                 ↻ Andere 8
               </button>
@@ -290,7 +368,7 @@ export default function LiveWallOverlay({
               onClick={onClose}
               aria-label="8er-Live-Wall schließen"
             >
-              ✕ Schließen
+              ✕
             </button>
           </div>
         </header>
@@ -307,12 +385,13 @@ export default function LiveWallOverlay({
                 onSelectChannel(ch);
                 onClose();
               }}
+              onError={handleTileError}
             />
           ))}
         </div>
 
         <footer className="kfWallFooter">
-          8× Live stumm · Tipp auf Kachel = Vollbild mit Ton · stoppt beim Schließen
+          8× Live stumm · Tipp auf Kachel = Vollbild mit Ton · Offline-Kacheln werden automatisch ersetzt
         </footer>
       </div>
     </div>

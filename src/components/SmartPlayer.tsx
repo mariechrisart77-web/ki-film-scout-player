@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import type { LiveChannel } from '../model/liveTv';
@@ -42,6 +42,11 @@ export interface SmartPlayerProps {
   controlsVisible?: boolean;
   /** Pause HLS playback temporarily (e.g. while 8er-Live-Wall is open) and resume when false. */
   paused?: boolean;
+  /** Render controls inside an iOS bottom-sheet modal instead of inline below the video. */
+  controlsAsSheet?: boolean;
+  onCloseControls?: () => void;
+  /** Optional extra remote controls rendered inside the bottom-sheet (e.g. prev/next/scan). */
+  extraControls?: ReactNode;
 }
 
 const SPEED_OPTIONS = [0.5, 0.75, 0.85, 1, 1.25, 1.5, 2];
@@ -71,6 +76,9 @@ export default function SmartPlayer({
   onRestart,
   controlsVisible = true,
   paused = false,
+  controlsAsSheet = false,
+  onCloseControls,
+  extraControls,
 }: SmartPlayerProps) {
   // Video / YouTube refs
   const videoRef = useRef<WebKitVideoElement | null>(null);
@@ -1158,184 +1166,226 @@ export default function SmartPlayer({
         ? createPortal(playerWrapEl, document.body)
         : playerWrapEl}
 
-      {/* Unified iOS Media Control Bar directly under the player */}
-      {!isMini && controlsVisible && (
-        <div className="kfControlBar" role="toolbar" aria-label="Player-Steuerung">
-          <div className="kfControlBar__row">
-            {canControlPlayback && (
-              <button
-                type="button"
-                className="kfCtrlBtn kfCtrlBtn--rewind"
-                onClick={handleRewind5}
-                title="5 Sekunden zurückspulen"
-              >
-                ↺ -5s
-              </button>
-            )}
-
-            {kind === 'youtube' && resumedStartSec >= 10 && (
-              <button
-                type="button"
-                className="kfCtrlBtn kfCtrlBtn--restart"
-                onClick={handleRestartFromZero}
-                title="Von 0:00 neu starten"
-              >
-                ↺ Von vorn
-              </button>
-            )}
-
-            {kind === 'hls' && (
-              <button
-                type="button"
-                className={`kfLivePill ${isBehindLive ? 'kfLivePill--behind' : 'kfLivePill--live'}`}
-                onClick={isBehindLive ? handleBackToLive : undefined}
-                title={isBehindLive ? 'Zurück zum aktuellen Live-Punkt (1×)' : 'Du bist live'}
-              >
-                {isBehindLive
-                  ? `↺ Zurück zu Live${behindLiveSec > 5 ? ` (-${Math.round(behindLiveSec)}s)` : ''}`
-                  : '● Live'}
-              </button>
-            )}
-
-            {canControlPlayback && (
-              <div className="kfSpeedGroup" aria-label="Wiedergabegeschwindigkeit">
-                <label className="kfSpeedSelectWrap">
-                  <span className="kfSpeedLabel">Tempo</span>
-                  <select
-                    className="kfSpeedSelect"
-                    value={playbackRate}
-                    onChange={(e) => handleSetSpeed(Number(e.target.value))}
-                    aria-label="Geschwindigkeit wählen"
+      {/* Unified iOS Media Control Bar (inline OR iOS Bottom-Sheet modal) */}
+      {!isMini && controlsVisible && (() => {
+        const controlBarEl = (
+          <>
+            <div className="kfControlBar" role="toolbar" aria-label="Player-Steuerung">
+              <div className="kfControlBar__row">
+                {canControlPlayback && (
+                  <button
+                    type="button"
+                    className="kfCtrlBtn kfCtrlBtn--rewind"
+                    onClick={handleRewind5}
+                    title="5 Sekunden zurückspulen"
                   >
-                    {SPEED_OPTIONS.map((r) => (
-                      <option key={r} value={r}>
-                        {formatRate(r)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {speedNote && <span className="kfSpeedNote">{speedNote}</span>}
-              </div>
-            )}
+                    ↺ -5s
+                  </button>
+                )}
 
-            <div className="kfPipGroup">
-              <button
-                type="button"
-                className="kfCtrlBtn kfCtrlBtn--pip"
-                onClick={toggleMini}
-                title="Als verschiebbares Bild-im-Bild schweben lassen"
-              >
-                ⧉ Mini / PiP
-              </button>
+                {kind === 'youtube' && resumedStartSec >= 10 && (
+                  <button
+                    type="button"
+                    className="kfCtrlBtn kfCtrlBtn--restart"
+                    onClick={handleRestartFromZero}
+                    title="Von 0:00 neu starten"
+                  >
+                    ↺ Von vorn
+                  </button>
+                )}
+
+                {kind === 'hls' && (
+                  <button
+                    type="button"
+                    className={`kfLivePill ${isBehindLive ? 'kfLivePill--behind' : 'kfLivePill--live'}`}
+                    onClick={isBehindLive ? handleBackToLive : undefined}
+                    title={isBehindLive ? 'Zurück zum aktuellen Live-Punkt (1×)' : 'Du bist live'}
+                  >
+                    {isBehindLive
+                      ? `↺ Zurück zu Live${behindLiveSec > 5 ? ` (-${Math.round(behindLiveSec)}s)` : ''}`
+                      : '● Live'}
+                  </button>
+                )}
+
+                {canControlPlayback && (
+                  <div className="kfSpeedGroup" aria-label="Wiedergabegeschwindigkeit">
+                    <label className="kfSpeedSelectWrap">
+                      <span className="kfSpeedLabel">Tempo</span>
+                      <select
+                        className="kfSpeedSelect"
+                        value={playbackRate}
+                        onChange={(e) => handleSetSpeed(Number(e.target.value))}
+                        aria-label="Geschwindigkeit wählen"
+                      >
+                        {SPEED_OPTIONS.map((r) => (
+                          <option key={r} value={r}>
+                            {formatRate(r)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {speedNote && <span className="kfSpeedNote">{speedNote}</span>}
+                  </div>
+                )}
+
+                <div className="kfPipGroup">
+                  <button
+                    type="button"
+                    className="kfCtrlBtn kfCtrlBtn--pip"
+                    onClick={() => {
+                      toggleMini();
+                      if (controlsAsSheet) onCloseControls?.();
+                    }}
+                    title="Als verschiebbares Bild-im-Bild schweben lassen"
+                  >
+                    🪟 Mini / PiP
+                  </button>
+
+                  {canControlPlayback && (
+                    <button
+                      type="button"
+                      className="kfCtrlBtn kfCtrlBtn--syspip"
+                      onClick={handleSystemPip}
+                      title="System Bild-im-Bild (iPhone / Browser)"
+                    >
+                      📺 System-PiP
+                    </button>
+                  )}
+                </div>
+              </div>
+              {pipNote && (
+                <div className="kfPipNote" role="status">
+                  ℹ️ {pipNote}
+                </div>
+              )}
 
               {canControlPlayback && (
-                <button
-                  type="button"
-                  className="kfCtrlBtn kfCtrlBtn--syspip"
-                  onClick={handleSystemPip}
-                  title="System Bild-im-Bild (iPhone / Browser)"
-                >
-                  📺 System-PiP
-                </button>
+                <div className="kfControlBar__row kfControlBar__row--subs">
+                  <div className="kfSubPills" role="group" aria-label="Untertitel">
+                    <span className="kfSubPills__label">UT:</span>
+                    {(['off', 'es', 'de'] as SubtitleLang[]).map((lang) => (
+                      <button
+                        key={lang}
+                        type="button"
+                        className={`kfSubPill ${subLang === lang ? 'kfSubPill--active' : ''}`}
+                        onClick={() => handleSelectSubLang(lang)}
+                      >
+                        {lang === 'off' ? 'Aus' : lang.toUpperCase()}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`kfCtrlBtn ${lernfeldOpen ? 'kfCtrlBtn--active' : ''}`}
+                    onClick={() => setLernfeldOpen((v) => !v)}
+                  >
+                    📖 Lernfeld {lernfeldOpen ? 'aus' : 'an'}
+                  </button>
+                </div>
               )}
             </div>
-          </div>
-          {pipNote && (
-            <div className="kfPipNote" role="status">
-              ℹ️ {pipNote}
-            </div>
-          )}
 
-          {canControlPlayback && (
-            <div className="kfControlBar__row kfControlBar__row--subs">
-              <div className="kfSubPills" role="group" aria-label="Untertitel">
-                <span className="kfSubPills__label">UT:</span>
-                {(['off', 'es', 'de'] as SubtitleLang[]).map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    className={`kfSubPill ${subLang === lang ? 'kfSubPill--active' : ''}`}
-                    onClick={() => handleSelectSubLang(lang)}
-                  >
-                    {lang === 'off' ? 'Aus' : lang.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                className={`kfCtrlBtn ${lernfeldOpen ? 'kfCtrlBtn--active' : ''}`}
-                onClick={() => setLernfeldOpen((v) => !v)}
-              >
-                📖 Lernfeld {lernfeldOpen ? 'aus' : 'an'}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Portrait Learning Panel ("Lernfeld") */}
-      {!isMini && controlsVisible && lernfeldOpen && canControlPlayback && (
-        <section className="kfLernfeld" aria-label="Untertitel-Lernfeld">
-          <div className="kfLernfeld__header">
-            <div className="kfLernfeld__badgeGroup">
-              <span className="kfLernfeld__badge">
-                {subLang === 'off' ? 'LERNFELD' : subLang.toUpperCase()}
-              </span>
-              <span className="kfLernfeld__title">Untertitel-Lernfeld</span>
-            </div>
-            <div className="kfLernfeld__quick">
-              <button type="button" className="kfQuickBtn" onClick={handleRewind5}>
-                ↺ -5s
-              </button>
-              {[0.75, 0.85, 1].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  className={`kfQuickBtn ${Math.abs(playbackRate - r) < 0.03 ? 'kfQuickBtn--active' : ''}`}
-                  onClick={() => handleSetSpeed(r)}
-                >
-                  {formatRate(r)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="kfLernfeld__body">
-            {subLang === 'off' ? (
-              <p className="kfLernfeld__hint">
-                Wähle oben <strong>ES</strong> oder <strong>DE</strong>, um Untertitel im Lernfeld mitzulesen.
-              </p>
-            ) : kind === 'youtube' ? (
-              ytCuesStatus === 'loading' ? (
-                <p className="kfLernfeld__hint">⏳ Lade {subLang.toUpperCase()}-Untertitel…</p>
-              ) : ytCuesStatus === 'ready' && ytCues.length > 0 ? (
-                <div className="kfLernfeld__lines">
-                  {prevCue && <p className="kfLernfeld__line kfLernfeld__line--muted">{prevCue}</p>}
-                  <p className="kfLernfeld__line kfLernfeld__line--current">
-                    {currentCue || '▶ Video starten, um Untertitel live mitzulesen…'}
-                  </p>
-                  {nextCue && <p className="kfLernfeld__line kfLernfeld__line--muted">{nextCue}</p>}
-                </div>
-              ) : (
-                <p className="kfLernfeld__hint">
-                  YouTube-Untertitel ({subLang.toUpperCase()}) direkt im Video aktiv — dieser Stream liefert keinen separaten Text-Feed für das Lernfeld.
-                </p>
-              )
-            ) : (
-              hlsHasTextTrack ? (
-                <p className="kfLernfeld__line kfLernfeld__line--current">
-                  {hlsCueText || `Warte auf nächste ${subLang.toUpperCase()}-Untertitelzeile im Live-Stream…`}
-                </p>
-              ) : (
-                <p className="kfLernfeld__hint">
-                  Dieser Live-Stream sendet aktuell keine separaten {subLang.toUpperCase()}-WebVTT-Untertitel. Du kannst trotzdem mit 0.75× / 0.85× und ↺ -5s im Timeshift mithören.
-                </p>
-              )
+            {extraControls && (
+              <div className="kfSheetExtraControls">{extraControls}</div>
             )}
-          </div>
-        </section>
-      )}
+
+            {lernfeldOpen && canControlPlayback && (
+              <section className="kfLernfeld" aria-label="Untertitel-Lernfeld">
+                <div className="kfLernfeld__header">
+                  <div className="kfLernfeld__badgeGroup">
+                    <span className="kfLernfeld__badge">
+                      {subLang === 'off' ? 'LERNFELD' : subLang.toUpperCase()}
+                    </span>
+                    <span className="kfLernfeld__title">Untertitel-Lernfeld</span>
+                  </div>
+                  <div className="kfLernfeld__quick">
+                    <button type="button" className="kfQuickBtn" onClick={handleRewind5}>
+                      ↺ -5s
+                    </button>
+                    {[0.75, 0.85, 1].map((r) => (
+                      <button
+                        key={r}
+                        type="button"
+                        className={`kfQuickBtn ${Math.abs(playbackRate - r) < 0.03 ? 'kfQuickBtn--active' : ''}`}
+                        onClick={() => handleSetSpeed(r)}
+                      >
+                        {formatRate(r)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="kfLernfeld__body">
+                  {subLang === 'off' ? (
+                    <p className="kfLernfeld__hint">
+                      Wähle oben <strong>ES</strong> oder <strong>DE</strong>, um Untertitel im Lernfeld mitzulesen.
+                    </p>
+                  ) : kind === 'youtube' ? (
+                    ytCuesStatus === 'loading' ? (
+                      <p className="kfLernfeld__hint">⏳ Lade {subLang.toUpperCase()}-Untertitel…</p>
+                    ) : ytCuesStatus === 'ready' && ytCues.length > 0 ? (
+                      <div className="kfLernfeld__lines">
+                        {prevCue && <p className="kfLernfeld__line kfLernfeld__line--muted">{prevCue}</p>}
+                        <p className="kfLernfeld__line kfLernfeld__line--current">
+                          {currentCue || '▶ Video starten, um Untertitel live mitzulesen…'}
+                        </p>
+                        {nextCue && <p className="kfLernfeld__line kfLernfeld__line--muted">{nextCue}</p>}
+                      </div>
+                    ) : (
+                      <p className="kfLernfeld__hint">
+                        YouTube-Untertitel ({subLang.toUpperCase()}) direkt im Video aktiv — dieser Stream liefert keinen separaten Text-Feed für das Lernfeld.
+                      </p>
+                    )
+                  ) : hlsHasTextTrack ? (
+                    <p className="kfLernfeld__line kfLernfeld__line--current">
+                      {hlsCueText || `Warte auf nächste ${subLang.toUpperCase()}-Untertitelzeile im Live-Stream…`}
+                    </p>
+                  ) : (
+                    <p className="kfLernfeld__hint">
+                      Dieser Live-Stream sendet aktuell keine separaten {subLang.toUpperCase()}-WebVTT-Untertitel. Du kannst trotzdem mit 0.75× / 0.85× und ↺ -5s im Timeshift mithören.
+                    </p>
+                  )}
+                </div>
+              </section>
+            )}
+          </>
+        );
+
+        if (controlsAsSheet && typeof document !== 'undefined') {
+          return createPortal(
+            <div
+              className="kfSheetBackdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Player-Steuerung"
+              onClick={() => onCloseControls?.()}
+            >
+              <div className="kfSheet" onClick={(e) => e.stopPropagation()}>
+                <div className="kfSheet__handle" aria-hidden="true" />
+                <div className="kfSheet__header">
+                  <div className="kfSheet__titleWrap">
+                    <span className="kfSheet__eyebrow">Steuerung</span>
+                    <h3 className="kfSheet__title">{title}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    className="kfSheet__close"
+                    onClick={() => onCloseControls?.()}
+                    aria-label="Steuerung schließen"
+                  >
+                    ✕
+                  </button>
+                </div>
+                <div className="kfSheet__body">{controlBarEl}</div>
+              </div>
+            </div>,
+            document.body
+          );
+        }
+
+        return controlBarEl;
+      })()}
     </div>
   );
 }

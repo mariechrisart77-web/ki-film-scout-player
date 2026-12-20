@@ -3012,3 +3012,905 @@ body.kfCinemaOn :has(.kfPlayerWrap--cinema) {
   color: rgba(255, 255, 255, 0.38);
   letter-spacing: 0.04em;
 }
+
+
+/* =========================================================================
+   KINOFLOW v14 — 5 MOBILE UI/UX UPGRADES
+   1. Zattoo-Style Slim Sticky Player + iOS Bottom-Sheet Controls
+   2. 1 Clean Filter Bar (Segmented Bar + Single Category Strip + ••• Mehr)
+   3. Compact Apple-TV-Style Channel Rows (~62–66px)
+   4. Netflix-Style Filme Shelves + Styled Filter Pills + Filter Bottom-Sheet
+   5. Single Header ▦ 8er Button + 2-Line Wall Tile Titles
+   ========================================================================= */
+
+/* --- 5. Single Header ▦ 8er Button & Ultra-Slim Mobile Header --- */
+.headerWallBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  height: 32px;
+  padding: 0 0.72rem;
+  border-radius: 10px;
+  border: 1px solid rgba(129, 140, 248, 0.45);
+  background: rgba(99, 102, 241, 0.22);
+  color: #e0e7ff;
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.headerWallBtn:active {
+  transform: scale(0.96);
+  background: rgba(99, 102, 241, 0.36);
+}
+
+@media (max-width: 768px) {
+  .topHeader__inner {
+    padding: 0.36rem 0.72rem !important;
+    min-height: 46px;
+    gap: 0.4rem !important;
+  }
+
+  .topHeader .searchBox,
+  .topHeader .refreshCatalogBtn {
+    display: none !important;
+  }
+
+  .mainContent {
+    padding-top: 0.4rem !important;
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* --- 1. Zattoo-Style Slim Sticky Player --- */
+.liveStickyShell {
+  top: calc(env(safe-area-inset-top, 0px) + 46px) !important;
+  padding: 0.26rem !important;
+  gap: 0.2rem !important;
+  border-radius: 14px !important;
+}
+
+.liveSlimBar {
+  min-height: 36px !important;
+  height: 38px;
+  gap: 0.38rem !important;
+  padding: 0 0.22rem !important;
+}
+
+.liveSlimBar__flag {
+  flex-shrink: 0;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+/* --- iOS Bottom-Sheet Modal (Controls, ••• Mehr, Film Filter) --- */
+.kfSheetBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(5, 8, 16, 0.68);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0;
+  animation: kfSheetFade 0.16s ease-out;
+}
+
+@keyframes kfSheetFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.kfSheet {
+  width: 100%;
+  max-width: 540px;
+  max-height: 84dvh;
+  background: linear-gradient(180deg, #161c2e 0%, #0f1422 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.65);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  animation: kfSheetSlide 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes kfSheetSlide {
+  from { transform: translateY(28px); opacity: 0.85; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.kfSheet__handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  margin: 10px auto 4px;
+  flex-shrink: 0;
+}
+
+.kfSheet__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.35rem 1rem 0.65rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.kfSheet__titleWrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.06rem;
+}
+
+.kfSheet__eyebrow {
+  font-size: 0.66rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+.kfSheet__title {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kfSheet__close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f1f5f9;
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.kfSheet__body {
+  padding: 0.85rem 1rem 0.5rem;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.kfSheet .kfControlBar {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  padding: 0.65rem;
+}
+
+.kfSheetExtraControls {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.kfSheetRemoteGrid {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+}
+
+.kfSheetRemoteGrid .remoteBtn {
+  flex: 1;
+  min-height: 40px;
+  font-size: 0.84rem;
+}
+
+.kfSheetRemoteGrid .remoteBtn--zap {
+  flex: 0 0 auto;
+  padding: 0 0.8rem;
+}
+
+/* ••• Mehr Drawer List */
+.kfMoreList {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.kfMoreItem {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.72rem 0.85rem;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.04);
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.kfMoreItem:active,
+.kfMoreItem--active {
+  background: rgba(99, 102, 241, 0.18);
+  border-color: rgba(129, 140, 248, 0.48);
+}
+
+.kfMoreItem__icon {
+  font-size: 1.25rem;
+  flex-shrink: 0;
+  width: 28px;
+  text-align: center;
+}
+
+.kfMoreItem__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+
+.kfMoreItem__title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.kfMoreItem__sub {
+  font-size: 0.75rem;
+  color: rgba(148, 163, 184, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kfMoreItem__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #ef4444;
+  display: inline-block;
+}
+
+.kfMoreItem__chev {
+  font-size: 1.2rem;
+  color: rgba(148, 163, 184, 0.65);
+  flex-shrink: 0;
+}
+
+/* Sub-View Back Pill */
+.tvSubBackBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.1rem;
+}
+
+.tvSubBackBar__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 32px;
+  padding: 0 0.72rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tvSubBackBar__title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: rgba(203, 213, 225, 0.9);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- 2. 1 Clean Filter Bar (Segmented Bar + Single Category Strip) --- */
+.remoteLivePage {
+  gap: 0.45rem !important;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+.tvCompactFilters {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38rem;
+  margin-bottom: 0.35rem;
+}
+
+.tvSegBar {
+  display: flex;
+  align-items: center;
+  gap: 0.26rem;
+  padding: 0.22rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tvSegBar::-webkit-scrollbar {
+  display: none;
+}
+
+.tvSegBtn {
+  position: relative;
+  flex: 1 0 auto;
+  height: 30px;
+  padding: 0 0.56rem;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.78);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.tvSegBtn--active {
+  background: rgba(249, 115, 22, 0.24);
+  border-color: rgba(251, 146, 60, 0.55);
+  color: #fff7ed;
+}
+
+.tvSegBtn--favActive {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+
+.tvSegBtn--more {
+  color: #cbd5e1;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tvSegBtn__dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #ef4444;
+}
+
+.tvCompactFilters .tvGuideCatRow {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 0.05rem 0;
+}
+
+.tvCompactFilters .tvGuideCatRow::-webkit-scrollbar {
+  display: none;
+}
+
+.tvCompactFilters .tvGuideCatChip {
+  flex-shrink: 0;
+  height: 28px;
+  padding: 0 0.58rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+/* --- 3. Compact Apple-TV-Style Channel Rows (~62–66px) --- */
+.tvCatGroupHeader {
+  padding: 0.24rem 0.2rem 0.18rem !important;
+  margin-top: 0.25rem !important;
+}
+
+.tvGuideList {
+  gap: 0.32rem !important;
+}
+
+.tvGuideRow {
+  min-height: 62px !important;
+  padding: 0.36rem 0.48rem !important;
+  border-radius: 12px !important;
+  gap: 0.36rem !important;
+  align-items: center !important;
+}
+
+.tvGuideRow__main {
+  gap: 0.55rem !important;
+  padding: 0 !important;
+  align-items: center !important;
+}
+
+.tvGuideRow__logoWrap {
+  width: 34px !important;
+  height: 34px !important;
+  min-width: 34px !important;
+  border-radius: 9px !important;
+}
+
+.tvGuideRow__logo {
+  max-width: 26px !important;
+  max-height: 26px !important;
+}
+
+.tvGuideRow__flag {
+  font-size: 1.05rem !important;
+}
+
+.tvGuideRow__body {
+  gap: 0.14rem !important;
+}
+
+.tvGuideRow__head {
+  gap: 0.32rem !important;
+  align-items: center !important;
+}
+
+.tvGuideRow__name {
+  font-size: 0.87rem !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+}
+
+.tvGuideRow__miniFlag {
+  font-size: 0.72rem;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.tvGuideRow__liveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.75);
+  flex-shrink: 0;
+}
+
+.tvGuideRow__epg {
+  gap: 0.18rem !important;
+}
+
+.tvGuideRow__epgTop {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: baseline !important;
+  justify-content: space-between !important;
+  gap: 0.4rem !important;
+}
+
+.tvGuideRow__showTitle {
+  font-size: 0.76rem !important;
+  color: rgba(203, 213, 225, 0.88) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.tvGuideRow__showMeta {
+  font-size: 0.7rem !important;
+  color: rgba(148, 163, 184, 0.85) !important;
+  flex-shrink: 0 !important;
+}
+
+.tvGuideRow__progressTrack {
+  height: 3px !important;
+  border-radius: 999px !important;
+}
+
+.tvGuideRow__desc {
+  font-size: 0.75rem !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.tvGuideRow__actions {
+  gap: 0.24rem !important;
+  flex-shrink: 0 !important;
+}
+
+.tvGuideRow__starBtn,
+.tvGuideRow__previewBtn,
+.tvGuideRow__delBtn {
+  width: 32px !important;
+  height: 32px !important;
+  min-width: 32px !important;
+  padding: 0 !important;
+  border-radius: 9px !important;
+  font-size: 0.9rem !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+/* --- 4. Netflix-Style Filme Tab + Fixed Filter Pills --- */
+.filterPill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.28rem;
+  min-height: 34px;
+  padding: 0.35rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.filterPill--active {
+  background: rgba(249, 115, 22, 0.24) !important;
+  border-color: rgba(251, 146, 60, 0.65) !important;
+  color: #fff7ed !important;
+}
+
+.filterPill--adult {
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fda4af;
+}
+
+.filterPill--adult.filterPill--active {
+  background: rgba(225, 29, 72, 0.28) !important;
+  border-color: rgba(251, 113, 133, 0.7) !important;
+  color: #ffe4e6 !important;
+}
+
+.kfFilmTopBar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.85rem;
+}
+
+.kfFilmSearch {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  height: 38px;
+  padding: 0 0.65rem;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.kfFilmSearch__icon {
+  font-size: 0.85rem;
+  opacity: 0.7;
+  flex-shrink: 0;
+}
+
+.kfFilmSearch__input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: #f8fafc;
+  font-size: 0.86rem;
+  outline: none;
+}
+
+.kfFilmSearch__input::placeholder {
+  color: rgba(148, 163, 184, 0.75);
+}
+
+.kfFilmSearch__clear {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e2e8f0;
+  font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.kfFilmFilterBtn {
+  height: 38px;
+  padding: 0 0.78rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+  color: #f1f5f9;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.kfFilmFilterBtn--active {
+  background: rgba(249, 115, 22, 0.24);
+  border-color: rgba(251, 146, 60, 0.6);
+  color: #ffedd5;
+}
+
+.kfFilmRefreshBtn {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+  font-size: 0.92rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* Netflix Horizontal Poster Shelves */
+.kfFilmShelves {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.kfShelfSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.48rem;
+}
+
+.kfShelfSection__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.1rem;
+}
+
+.kfShelfSection__title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: -0.01em;
+}
+
+.kfShelfSection__count {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: rgba(148, 163, 184, 0.85);
+  background: rgba(255, 255, 255, 0.07);
+  padding: 0.12rem 0.46rem;
+  border-radius: 999px;
+}
+
+.kfShelfRow {
+  display: flex;
+  gap: 0.62rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  padding-bottom: 0.2rem;
+}
+
+.kfShelfRow::-webkit-scrollbar {
+  display: none;
+}
+
+.kfShelfCard {
+  flex: 0 0 154px;
+  width: 154px;
+  scroll-snap-align: start;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #f8fafc;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kfShelfCard--watched {
+  opacity: 0.72;
+}
+
+.kfShelfCard__thumbWrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 11px;
+  overflow: hidden;
+  background: #111827;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.kfShelfCard__thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.kfShelfCard__badges {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  display: flex;
+  gap: 0.22rem;
+}
+
+.kfShelfBadge {
+  font-size: 0.62rem;
+  font-weight: 800;
+  padding: 0.1rem 0.34rem;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #f1f5f9;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.kfShelfBadge--adult {
+  background: rgba(225, 29, 72, 0.9);
+  border-color: rgba(251, 113, 133, 0.7);
+  color: #fff;
+}
+
+.kfShelfCard__dur {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  padding: 0.08rem 0.32rem;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.78);
+  color: #f8fafc;
+}
+
+.kfShelfCard__title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #f8fafc;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.kfShelfCard__meta {
+  font-size: 0.69rem;
+  color: rgba(148, 163, 184, 0.85);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Active filter bar & Filtered Film Grid */
+.kfActiveFilterBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 11px;
+  background: rgba(249, 115, 22, 0.12);
+  border: 1px solid rgba(251, 146, 60, 0.32);
+  margin-bottom: 0.75rem;
+}
+
+.kfActiveFilterBar__count {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #ffedd5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kfActiveFilterBar__reset {
+  flex-shrink: 0;
+  padding: 0.22rem 0.56rem;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 146, 60, 0.5);
+  background: rgba(249, 115, 22, 0.22);
+  color: #fff7ed;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.filmGrid {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+/* Filter Bottom-Sheet Groups */
+.kfFilterSheetBody {
+  gap: 0.95rem;
+}
+
+.kfFilterGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+
+.kfFilterGroup__label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: rgba(148, 163, 184, 0.85);
+}
+
+.kfFilterPills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.kfFilterSheetActions {
+  display: flex;
+  gap: 0.55rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.kfFilterSheetBtn {
+  flex: 1;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 0.86rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.kfFilterSheetBtn--ghost {
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e2e8f0;
+}
+
+.kfFilterSheetBtn--primary {
+  border: 1px solid rgba(251, 146, 60, 0.65);
+  background: linear-gradient(135deg, #f97316, #ea580c);
+  color: #fff;
+}
+
+/* --- 5b. 2-Line Titles on 8er-Wall Tiles --- */
+.kfWallTile__name {
+  white-space: normal !important;
+  display: -webkit-box !important;
+  -webkit-line-clamp: 2 !important;
+  -webkit-box-orient: vertical !important;
+  overflow: hidden !important;
+  line-height: 1.2 !important;
+  font-size: 0.74rem !important;
+}
