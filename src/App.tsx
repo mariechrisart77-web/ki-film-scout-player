@@ -82,10 +82,11 @@ const AUDIO_FILTERS: { id: AudioFilter; label: string }[] = [
 ];
 
 function readTabFromHash(): TopTab {
-  if (window.location.hash === '#live-tv') return 'live-tv';
-  if (window.location.hash === '#zappen') return 'zappen';
-  if (window.location.hash === '#quellen') return 'sources';
-  return 'films';
+  const h = window.location.hash;
+  if (h === '#films' || h.startsWith('#film=')) return 'films';
+  if (h === '#zappen') return 'zappen';
+  if (h === '#quellen') return 'sources';
+  return 'live-tv';
 }
 
 function readFilmIdFromHash(): string | null {
@@ -661,13 +662,7 @@ export default function App() {
       if (miniOwnerTab !== 'films') setSelectedFilmId(null);
       window.history.replaceState(null, '', '#quellen');
     } else {
-      if (
-        window.location.hash === '#live-tv' ||
-        window.location.hash === '#zappen' ||
-        window.location.hash === '#quellen'
-      ) {
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      }
+      window.history.replaceState(null, '', '#films');
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [miniOwnerTab]);
@@ -702,15 +697,23 @@ export default function App() {
     <div className="appShell">
       <header className="topHeader">
         <div className="topHeader__inner">
-          <button type="button" className="brandBtn" onClick={() => { setActiveTab('films'); if (miniOwnerTab !== 'films') handleBack(); }}>
+          <button type="button" className="brandBtn" onClick={() => { handleSwitchTab('live-tv'); }}>
             <img src="/icons/favicon.svg?v=2" alt="" className="brandIconImg" width="34" height="34" />
             <span className="brandText">
               KinoFlow
-              <span className="brandSub">Filme · Zappen · Live-TV</span>
+              <span className="brandSub">Live-TV · Filme · Zappen</span>
             </span>
           </button>
 
           <nav className="topTabSwitcher" aria-label="Bereiche">
+            <button
+              type="button"
+              className={`topTabBtn ${activeTab === 'live-tv' ? 'topTabBtn--active' : ''}`}
+              aria-pressed={activeTab === 'live-tv'}
+              onClick={() => handleSwitchTab('live-tv')}
+            >
+              📺 Live-TV
+            </button>
             <button
               type="button"
               className={`topTabBtn ${activeTab === 'films' ? 'topTabBtn--active' : ''}`}
@@ -726,14 +729,6 @@ export default function App() {
               onClick={() => handleSwitchTab('zappen')}
             >
               ⚡ Zappen
-            </button>
-            <button
-              type="button"
-              className={`topTabBtn ${activeTab === 'live-tv' ? 'topTabBtn--active' : ''}`}
-              aria-pressed={activeTab === 'live-tv'}
-              onClick={() => handleSwitchTab('live-tv')}
-            >
-              📺 Live-TV
             </button>
             <button
               type="button"
@@ -1178,6 +1173,22 @@ export default function App() {
       <nav className="iosTabBar" aria-label="Hauptnavigation">
         <button
           type="button"
+          className={`iosTabBar__item ${activeTab === 'live-tv' ? 'iosTabBar__item--active' : ''}`}
+          onClick={() => handleSwitchTab('live-tv')}
+          aria-current={activeTab === 'live-tv' ? 'page' : undefined}
+        >
+          <span className="iosTabBar__icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="2.5" y="6.5" width="19" height="13" rx="3" />
+              <path d="M8.5 3.5 12 6.5l3.5-3" />
+              <circle cx="17.5" cy="11" r="1" fill="currentColor" stroke="none" />
+            </svg>
+          </span>
+          <span className="iosTabBar__label">Live-TV</span>
+        </button>
+
+        <button
+          type="button"
           className={`iosTabBar__item ${activeTab === 'films' ? 'iosTabBar__item--active' : ''}`}
           onClick={() => handleSwitchTab('films')}
           aria-current={activeTab === 'films' ? 'page' : undefined}
@@ -1203,22 +1214,6 @@ export default function App() {
             </svg>
           </span>
           <span className="iosTabBar__label">Zappen</span>
-        </button>
-
-        <button
-          type="button"
-          className={`iosTabBar__item ${activeTab === 'live-tv' ? 'iosTabBar__item--active' : ''}`}
-          onClick={() => handleSwitchTab('live-tv')}
-          aria-current={activeTab === 'live-tv' ? 'page' : undefined}
-        >
-          <span className="iosTabBar__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="2.5" y="6.5" width="19" height="13" rx="3" />
-              <path d="M8.5 3.5 12 6.5l3.5-3" />
-              <circle cx="17.5" cy="11" r="1" fill="currentColor" stroke="none" />
-            </svg>
-          </span>
-          <span className="iosTabBar__label">Live-TV</span>
         </button>
 
         <button

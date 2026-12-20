@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import type { LiveChannel } from '../model/liveTv';
 import { loadYouTubeIframeApi, type YTPlayer } from '../lib/youtubeApi';
@@ -470,7 +471,7 @@ export default function SmartPlayer({
     };
     // Intentionally only re-init YouTube player when videoId / kind changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, youtubeId]);
+  }, [kind, youtubeId, isMini]);
 
   // Sample YouTube playback progress every 5 seconds for Weiterschauen
   useEffect(() => {
@@ -707,7 +708,7 @@ export default function SmartPlayer({
       video.removeAttribute('src');
       video.load();
     };
-  }, [kind, channel?.streamUrl, startupTimeoutMs]);
+  }, [kind, channel?.streamUrl, startupTimeoutMs, isMini]);
 
   // HLS Live edge monitor (timeshift indicator)
   useEffect(() => {
@@ -887,34 +888,40 @@ export default function SmartPlayer({
     v.play().catch(() => {});
   };
 
-  const handleSystemPip = () => {
+  const handleSystemPip = async () => {
+    if (kind !== 'hls') {
+      showPipNote('System-PiP geht bei Live-TV – für Filme nutze Mini / PiP');
+      return;
+    }
     const v = videoRef.current;
-    if (!v) return;
-    if (v.readyState < 1) {
-      showPipNote('Stream erst kurz starten, dann System-PiP tippen.');
-      v.play().catch(() => {});
+    if (!v) {
+      showPipNote('System-PiP geht bei Live-TV – für Filme nutze Mini / PiP');
       return;
     }
     try {
-      if (typeof v.webkitSetPresentationMode === 'function') {
+      if (v.paused || v.readyState < 1) {
+        await v.play().catch(() => {});
+      }
+      if (
+        typeof v.webkitSetPresentationMode === 'function' &&
+        (!v.webkitSupportsPresentationMode || v.webkitSupportsPresentationMode('picture-in-picture'))
+      ) {
         const nextMode =
           v.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture';
         v.webkitSetPresentationMode(nextMode);
         return;
       }
       if (document.pictureInPictureElement) {
-        document.exitPictureInPicture().catch(() => {});
+        await document.exitPictureInPicture().catch(() => {});
         return;
       }
       if (typeof v.requestPictureInPicture === 'function') {
-        v.requestPictureInPicture().catch(() => {
-          showPipNote('System-PiP vom Browser blockiert – nutze „⧉ Mini / PiP“.');
-        });
+        await v.requestPictureInPicture();
         return;
       }
-      showPipNote('System-PiP wird hier nicht unterstützt – nutze „⧉ Mini / PiP“.');
+      showPipNote('System-PiP geht bei Live-TV – für Filme nutze Mini / PiP');
     } catch {
-      showPipNote('Stream kurz abspielen oder „⧉ Mini / PiP“ verwenden.');
+      showPipNote('System-PiP geht bei Live-TV – für Filme nutze Mini / PiP');
     }
   };
 
@@ -949,22 +956,7 @@ export default function SmartPlayer({
     ? { left: `${miniPos.x}px`, top: `${miniPos.y}px` }
     : undefined;
 
-  return (
-    <div className="kfMiniHost">
-      {/* Placeholder when popped out into floating mini-player */}
-      {isMini && (
-        <div className="kfMiniPlaceholder">
-          <div className="kfMiniPlaceholder__info">
-            <span className="kfMiniPlaceholder__dot" aria-hidden="true" />
-            <span>Läuft im Mini-Player: <strong>{title}</strong></span>
-          </div>
-          <button type="button" className="kfMiniPlaceholder__btn" onClick={handleExpandMini}>
-            ⤢ Zurück ins große Bild
-          </button>
-        </div>
-      )}
-
-      {/* Actual Player Container — NEVER unmounted when toggling mini mode! */}
+  const playerWrapEl = (
       <div
         ref={miniWrapRef}
         className={`kfPlayerWrap ${isMini ? 'kfPlayerWrap--mini' : ''} ${cinemaActive ? 'kfPlayerWrap--cinema' : ''}`}
@@ -1078,6 +1070,27 @@ export default function SmartPlayer({
           )}
         </div>
       </div>
+  );
+
+  return (
+    <div className="kfMiniHost">
+      {/* Placeholder when popped out into floating mini-player */}
+      {isMini && (
+        <div className="kfMiniPlaceholder">
+          <div className="kfMiniPlaceholder__info">
+            <span className="kfMiniPlaceholder__dot" aria-hidden="true" />
+            <span>Läuft im Mini-Player: <strong>{title}</strong></span>
+          </div>
+          <button type="button" className="kfMiniPlaceholder__btn" onClick={handleExpandMini}>
+            ⤢ Zurück ins große Bild
+          </button>
+        </div>
+      )}
+
+      {/* Render floating Mini-Player via portal to document.body so no sticky/overflow ancestor traps it on iOS */}
+      {isMini && typeof document !== 'undefined'
+        ? createPortal(playerWrapEl, document.body)
+        : playerWrapEl}
 
       {/* Unified iOS Media Control Bar directly under the player */}
       {!isMini && controlsVisible && (
@@ -1149,7 +1162,7 @@ export default function SmartPlayer({
                 ⧉ Mini / PiP
               </button>
 
-              {kind === 'hls' && (
+              {canControlPlayback && (
                 <button
                   type="button"
                   className="kfCtrlBtn kfCtrlBtn--syspip"

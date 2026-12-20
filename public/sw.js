@@ -1,6 +1,5 @@
-const CACHE_NAME = 'kinoflow-shell-v10';
+const CACHE_NAME = 'kinoflow-shell-v11';
 const SHELL_ASSETS = [
-  '/',
   '/manifest.webmanifest',
   '/icons/apple-touch-icon.png',
   '/icons/icon-192.png',
@@ -10,7 +9,10 @@ const SHELL_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(SHELL_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -32,39 +34,50 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache API or health endpoints
-  if (url.pathname.startsWith('/api/') || url.pathname === '/healthz') {
+  // Never cache API, health or service worker itself
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/healthz' ||
+    url.pathname === '/sw.js'
+  ) {
     event.respondWith(fetch(request));
     return;
   }
 
-  // Network-first for HTML navigations so fresh builds load immediately
-  if (request.mode === 'navigate') {
+  // Strictly Network-First for ALL navigation, index.html, .js and .css bundles
+  const isNetworkFirst =
+    request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html' ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css');
+
+  if (isNetworkFirst) {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('/', copy)).catch(() => {});
+          if (res.ok) {
+            const copy = res.clone();
+            const key = request.mode === 'navigate' ? '/' : request;
+            caches.open(CACHE_NAME).then((cache) => cache.put(key, copy)).catch(() => {});
+          }
           return res;
         })
-        .catch(() => caches.match('/'))
+        .catch(() => caches.match(request.mode === 'navigate' ? '/' : request))
     );
     return;
   }
 
-  // Stale-while-revalidate for static assets
+  // Network-first fallback for icons/manifest too
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((res) => {
-          if (res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || networkFetch;
-    })
+    fetch(request)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+        }
+        return res;
+      })
+      .catch(() => caches.match(request))
   );
 });

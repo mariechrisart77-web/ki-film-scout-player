@@ -663,14 +663,20 @@ export default function LiveTvView({
       .map(([category, items]) => ({ category, items }));
   }, [filteredChannels]);
 
-  // Pool for 6er-Live-Wall: prefer active non-failed channels, fallback to all non-failed
+  const isWallFiltered = countryFilter === 'ADULT' || categoryFilter !== 'ALL';
+
+  // Pool for 8er-Live-Wall: when 🔞 18+ or a specific category is active, show those exact filtered channels;
+  // otherwise prefer active non-failed channels, fallback to all non-failed.
   const wallChannelPool = useMemo(() => {
     const failedSet = new Set(failedChannelIds);
     const activeAlive = filteredChannels.filter((c) => !failedSet.has(c.id));
+    if (isWallFiltered) {
+      return activeAlive.length > 0 ? activeAlive : filteredChannels;
+    }
     if (activeAlive.length >= 6) return activeAlive;
     const allAlive = allChannels.filter((c) => !failedSet.has(c.id));
     return allAlive.length > 0 ? allAlive : allChannels;
-  }, [filteredChannels, allChannels, failedChannelIds]);
+  }, [filteredChannels, allChannels, failedChannelIds, isWallFiltered]);
 
   // Channel list used for ◀ Zurück / ▶ Nächster remote stepping
   const remoteChannelPool = useMemo(() => {
@@ -1268,12 +1274,20 @@ export default function LiveTvView({
         )}
       </section>
 
-      {/* 2a. 6ER-LIVE-WALL MULTI-VIEW OVERLAY */}
+      {/* 2a. 8ER-LIVE-WALL MULTI-VIEW OVERLAY */}
       {wallOpen && (
         <LiveWallOverlay
           channels={wallChannelPool}
           favoriteChannels={favoriteChannelObjects}
           currentChannelId={nowPlaying?.kind === 'channel' ? nowPlaying.channel.id : undefined}
+          prioritizeFiltered={isWallFiltered}
+          titleOverride={
+            countryFilter === 'ADULT'
+              ? '🔞 8er-Wall (18+ Test)'
+              : categoryFilter !== 'ALL'
+              ? `📺 8er-Wall · ${categoryFilter}`
+              : undefined
+          }
           onSelectChannel={(ch) => handleSelectChannel(ch, false)}
           onClose={() => setWallOpen(false)}
         />
@@ -1433,33 +1447,17 @@ export default function LiveTvView({
                     📁 Eigene ({counts.CUSTOM})
                   </button>
                 )}
-                {reachableIdSet && (
-                  <button
-                    type="button"
-                    className={`filterChip ${reachableOnly ? 'filterChip--active' : ''}`}
-                    onClick={() => setReachableOnly((v) => !v)}
-                  >
-                    ✓ Nur live ({scanResult?.reachableCount})
-                  </button>
-                )}
               </div>
 
-              <div className="tvGuideSortBar" role="group" aria-label="Sender sortieren">
-                <button
-                  type="button"
-                  className={`tvGuideSortBtn ${sortMode === 'category' ? 'tvGuideSortBtn--active' : ''}`}
-                  onClick={() => setSortMode('category')}
-                >
-                  Nach Kategorie
-                </button>
-                <button
-                  type="button"
-                  className={`tvGuideSortBtn ${sortMode === 'recommended' ? 'tvGuideSortBtn--active' : ''}`}
-                  onClick={() => setSortMode('recommended')}
-                >
-                  Empfohlen
-                </button>
-                {favoriteChannels.length > 0 && (
+              <div className="tvGuideSecondaryRow">
+                <div className="tvGuideSortBar" role="group" aria-label="Sender sortieren">
+                  <button
+                    type="button"
+                    className={`tvGuideSortBtn ${sortMode === 'category' ? 'tvGuideSortBtn--active' : ''}`}
+                    onClick={() => setSortMode('category')}
+                  >
+                    Nach Kategorie
+                  </button>
                   <button
                     type="button"
                     className={`tvGuideSortBtn ${sortMode === 'favorites' ? 'tvGuideSortBtn--active' : ''}`}
@@ -1467,21 +1465,23 @@ export default function LiveTvView({
                   >
                     ★ Favoriten
                   </button>
+                  <button
+                    type="button"
+                    className={`tvGuideSortBtn ${sortMode === 'live-epg' ? 'tvGuideSortBtn--active' : ''}`}
+                    onClick={() => setSortMode('live-epg')}
+                  >
+                    Mit Programm
+                  </button>
+                </div>
+                {reachableIdSet && (
+                  <button
+                    type="button"
+                    className={`filterChip filterChip--liveToggle ${reachableOnly ? 'filterChip--active' : ''}`}
+                    onClick={() => setReachableOnly((v) => !v)}
+                  >
+                    ✓ Nur live ({scanResult?.reachableCount})
+                  </button>
                 )}
-                <button
-                  type="button"
-                  className={`tvGuideSortBtn ${sortMode === 'live-epg' ? 'tvGuideSortBtn--active' : ''}`}
-                  onClick={() => setSortMode('live-epg')}
-                >
-                  Mit Programm
-                </button>
-                <button
-                  type="button"
-                  className={`tvGuideSortBtn ${sortMode === 'az' ? 'tvGuideSortBtn--active' : ''}`}
-                  onClick={() => setSortMode('az')}
-                >
-                  A–Z
-                </button>
               </div>
             </div>
 

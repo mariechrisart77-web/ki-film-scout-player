@@ -7,6 +7,8 @@ interface LiveWallOverlayProps {
   channels: LiveChannel[];
   favoriteChannels: LiveChannel[];
   currentChannelId?: string;
+  prioritizeFiltered?: boolean;
+  titleOverride?: string;
   onSelectChannel: (channel: LiveChannel) => void;
   onClose: () => void;
 }
@@ -159,6 +161,8 @@ export default function LiveWallOverlay({
   channels,
   favoriteChannels,
   currentChannelId,
+  prioritizeFiltered = false,
+  titleOverride,
   onSelectChannel,
   onClose,
 }: LiveWallOverlayProps) {
@@ -166,14 +170,17 @@ export default function LiveWallOverlay({
 
   const favIdSet = useMemo(() => new Set(favoriteChannels.map((c) => c.id)), [favoriteChannels]);
 
-  // Order: user favorites first, then active live channels without duplicates
+  // Order: when a specific filter (e.g. 🔞 18+ or category) is active, show those filtered channels directly;
+  // otherwise put user favorites first, followed by active live channels without duplicates.
   const orderedPool = useMemo(() => {
     const seen = new Set<string>();
     const out: LiveChannel[] = [];
-    for (const ch of favoriteChannels) {
-      if (!seen.has(ch.id)) {
-        seen.add(ch.id);
-        out.push(ch);
+    if (!prioritizeFiltered) {
+      for (const ch of favoriteChannels) {
+        if (!seen.has(ch.id)) {
+          seen.add(ch.id);
+          out.push(ch);
+        }
       }
     }
     for (const ch of channels) {
@@ -183,7 +190,7 @@ export default function LiveWallOverlay({
       }
     }
     return out;
-  }, [favoriteChannels, channels]);
+  }, [favoriteChannels, channels, prioritizeFiltered]);
 
   const pageSize = 8;
   const totalPages = Math.max(1, Math.ceil(orderedPool.length / pageSize));
@@ -193,6 +200,9 @@ export default function LiveWallOverlay({
 
   const favCountInSlice = visibleTiles.filter((c) => favIdSet.has(c.id)).length;
   const subtitle = useMemo(() => {
+    if (prioritizeFiltered) {
+      return `${visibleTiles.length} gefilterte Sender · stumm · Tipp zum Auswählen`;
+    }
     if (safePage === 0) {
       if (favCountInSlice >= visibleTiles.length && favCountInSlice > 0) {
         return `Deine ${favCountInSlice} Favoriten · stumm`;
@@ -204,7 +214,7 @@ export default function LiveWallOverlay({
       return `Top ${visibleTiles.length} Live-Sender · stumm`;
     }
     return `Sender ${startIdx + 1}–${startIdx + visibleTiles.length} von ${orderedPool.length} · stumm`;
-  }, [safePage, favCountInSlice, visibleTiles.length, startIdx, orderedPool.length]);
+  }, [prioritizeFiltered, safePage, favCountInSlice, visibleTiles.length, startIdx, orderedPool.length]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -225,7 +235,7 @@ export default function LiveWallOverlay({
       <div className="kfWallSheet" onClick={(e) => e.stopPropagation()}>
         <header className="kfWallHeader">
           <div className="kfWallHeader__titleWrap">
-            <h2 className="kfWallHeader__title">📺 8er-Live-Wall</h2>
+            <h2 className="kfWallHeader__title">{titleOverride || '📺 8er-Live-Wall'}</h2>
             <span className="kfWallHeader__sub">{subtitle}</span>
           </div>
           <div className="kfWallHeader__actions">

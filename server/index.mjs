@@ -1238,20 +1238,32 @@ app.get('/api/captions', async (req, res) => {
   }
 });
 
+const NO_CACHE_HEADER = 'no-cache, no-store, must-revalidate';
+
 app.get('/sw.js', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', NO_CACHE_HEADER);
+  res.setHeader('Pragma', 'no-cache');
   res.sendFile(path.join(DIST_DIR, 'sw.js'));
 });
 
 app.get('/manifest.webmanifest', (_req, res) => {
-  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Cache-Control', NO_CACHE_HEADER);
   res.type('application/manifest+json');
   res.sendFile(path.join(DIST_DIR, 'manifest.webmanifest'));
 });
 
-app.use(express.static(DIST_DIR, { maxAge: '1h' }));
+app.get(['/', '/index.html'], (_req, res) => {
+  res.setHeader('Cache-Control', NO_CACHE_HEADER);
+  res.setHeader('Pragma', 'no-cache');
+  res.sendFile(path.join(DIST_DIR, 'index.html'));
+});
+
+app.use('/assets', express.static(path.join(DIST_DIR, 'assets'), { maxAge: '1y', immutable: true }));
+app.use(express.static(DIST_DIR, { index: false, maxAge: '1h' }));
 
 app.get('*', (_req, res) => {
+  res.setHeader('Cache-Control', NO_CACHE_HEADER);
+  res.setHeader('Pragma', 'no-cache');
   res.sendFile(path.join(DIST_DIR, 'index.html'));
 });
 
