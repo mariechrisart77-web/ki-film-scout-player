@@ -140,6 +140,12 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
   const [m3uFeedback, setM3uFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
   );
+  const [singleName, setSingleName] = useState('');
+  const [singleUrl, setSingleUrl] = useState('');
+  const [playlistOpen, setPlaylistOpen] = useState(false);
+
+  // DMAX series filter state
+  const [dmaxSeriesFilter, setDmaxSeriesFilter] = useState<string>('ALL');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -357,14 +363,30 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
     if (shouldScroll) scrollToTopSmooth();
   }, []);
 
+  const dmaxSeriesList = useMemo(() => {
+    const countsMap = new Map<string, number>();
+    for (const ep of DMAX_YOUTUBE_EPISODES) {
+      countsMap.set(ep.series, (countsMap.get(ep.series) ?? 0) + 1);
+    }
+    return Array.from(countsMap.entries()).map(([series, count]) => ({ series, count }));
+  }, []);
+
+  const filteredDmaxEpisodes = useMemo(() => {
+    if (dmaxSeriesFilter === 'ALL') return DMAX_YOUTUBE_EPISODES;
+    return DMAX_YOUTUBE_EPISODES.filter((ep) => ep.series === dmaxSeriesFilter);
+  }, [dmaxSeriesFilter]);
+
   const stepRemote = useCallback(
     (direction: 1 | -1, skipFailed = true) => {
-      // If currently playing a DMAX episode, step through DMAX episodes
+      // If currently playing a DMAX episode, step through active DMAX list
       if (nowPlaying?.kind === 'episode') {
-        const idx = DMAX_YOUTUBE_EPISODES.findIndex((e) => e.id === nowPlaying.episode.id);
-        const nextIdx =
-          (idx + direction + DMAX_YOUTUBE_EPISODES.length) % DMAX_YOUTUBE_EPISODES.length;
-        handleSelectEpisode(DMAX_YOUTUBE_EPISODES[nextIdx], false);
+        const pool =
+          filteredDmaxEpisodes.some((e) => e.id === nowPlaying.episode.id)
+            ? filteredDmaxEpisodes
+            : DMAX_YOUTUBE_EPISODES;
+        const idx = pool.findIndex((e) => e.id === nowPlaying.episode.id);
+        const nextIdx = (idx + direction + pool.length) % pool.length;
+        handleSelectEpisode(pool[nextIdx], false);
         return;
       }
 
@@ -394,7 +416,7 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
         currentIdx < 0 ? 0 : (currentIdx + direction + total) % total;
       handleSelectChannel(remoteChannelPool[fallbackIdx], false);
     },
-    [nowPlaying, remoteChannelPool, failedChannelIds, handleSelectChannel, handleSelectEpisode]
+    [nowPlaying, remoteChannelPool, failedChannelIds, filteredDmaxEpisodes, handleSelectChannel, handleSelectEpisode]
   );
 
   const handleStreamFatalError = useCallback(
@@ -611,6 +633,72 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
     }
   };
 
+  const handleAddSingleChannel = (e: React.FormEvent) => {
+    e.preventDefault();
+    const rawUrl = singleUrl.trim();
+    if (!rawUrl) {
+      setM3uFeedback({ type: 'err', text: 'Bitte gib einen Stream-Link (.m3u8) ein.' });
+      return;
+    }
+    if (!/^https?:\/\//i.test(rawUrl)) {
+      setM3uFeedback({
+        type: 'err',
+        text: 'Der Link muss mit https:// oder http:// beginnen.',
+      });
+      return;
+    }
+    const existing = customChannels.find((c) => c.streamUrl === rawUrl);
+    if (existing) {
+      handleSelectChannel(existing, true);
+      setM3uFeedback({
+        type: 'ok',
+        text: `„${existing.name}“ ist schon gespeichert – läuft jetzt oben im Player.`,
+      });
+      return;
+    }
+    let fallbackName = `Eigener Sender ${customChannels.length + 1}`;
+    try {
+      const host = new URL(rawUrl).hostname.replace(/^www\./, '');
+      if (host) fallbackName = host;
+    } catch {
+      // keep fallback
+    }
+    const cleanName = singleName.trim() || fallbackName;
+    const newCh: LiveChannel = {
+      id: `custom-${Date.now()}`,
+      name: cleanName,
+      country: 'CUSTOM',
+      category: 'Eigener Sender',
+      logo: '',
+      streamUrl: rawUrl,
+      source: 'Eigener Link',
+    };
+    const next = [newCh, ...customChannels];
+    setCustomChannels(next);
+    saveCustomM3uChannels(next);
+    setSingleName('');
+    setSingleUrl('');
+    handleSelectChannel(newCh, true);
+    setM3uFeedback({
+      type: 'ok',
+      text: `✓ „${cleanName}“ gespeichert – läuft jetzt oben im Player und ist unter „📺 Sender“.`,
+    });
+  };
+
+  const handleRemoveCustomChannel = (id: string) => {
+    const target = customChannels.find((c) => c.id === id);
+    const next = customChannels.filter((c) => c.id !== id);
+    setCustomChannels(next);
+    saveCustomM3uChannels(next);
+    if (nowPlaying?.kind === 'channel' && nowPlaying.channel.id === id) {
+      const fallback = next[0] ?? channels[0] ?? null;
+      setNowPlaying(fallback ? { kind: 'channel', channel: fallback } : null);
+    }
+    if (target) {
+      setM3uFeedback({ type: 'ok', text: `„${target.name}“ entfernt.` });
+    }
+  };
+
   const handleClearCustomM3u = () => {
     setCustomChannels([]);
     saveCustomM3uChannels([]);
@@ -766,7 +854,7 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
           aria-pressed={subTab === 'dmax'}
           onClick={() => setSubTab('dmax')}
         >
-          🚓 DMAX &amp; Polizei
+          🚓 DMAX ({DMAX_YOUTUBE_EPISODES.length})
           {epg?.matchedAlertsNow && epg.matchedAlertsNow.length > 0 && (
             <span className="remoteSubTab__dot" aria-label="Live-Treffer" />
           )}
@@ -785,7 +873,7 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
           aria-pressed={subTab === 'm3u'}
           onClick={() => setSubTab('m3u')}
         >
-          📁 M3U{counts.CUSTOM > 0 ? ` (${counts.CUSTOM})` : ''}
+          📁 Eigene{counts.CUSTOM > 0 ? ` (${counts.CUSTOM})` : ''}
         </button>
       </nav>
 
@@ -852,7 +940,7 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
           ) : filteredChannels.length === 0 ? (
             <div className="alertsEmpty">
               {countryFilter === 'CUSTOM'
-                ? 'Noch keine eigenen M3U-Sender. Tippe oben auf „📁 M3U“ zum Importieren.'
+                ? 'Noch keine eigenen Sender. Tippe oben auf „📁 Eigene“, um einen Stream-Link hinzuzufügen.'
                 : 'Keine Sender für diese Auswahl gefunden.'}
             </div>
           ) : (
@@ -863,34 +951,46 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
                 const isFailed = failedChannelIds.includes(ch.id);
                 const flag = ch.country === 'ES' ? '🇪🇸' : ch.country === 'DE' ? '🇩🇪' : '📁';
                 return (
-                  <button
-                    key={ch.id}
-                    type="button"
-                    className={`remoteChBtn ${isSelected ? 'remoteChBtn--active' : ''} ${
-                      isFailed ? 'remoteChBtn--dim' : ''
-                    }`}
-                    onClick={() => handleSelectChannel(ch, true)}
-                  >
-                    <span className="remoteChBtn__logoWrap">
-                      {ch.logo ? (
-                        <img
-                          src={ch.logo}
-                          alt=""
-                          className="remoteChBtn__logo"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <span className="remoteChBtn__flag">{flag}</span>
-                      )}
-                    </span>
-                    <span className="remoteChBtn__meta">
-                      <span className="remoteChBtn__name">{ch.name}</span>
-                      <span className="remoteChBtn__sub">
-                        {flag} {ch.category}
+                  <div key={ch.id} className="remoteChItemWrap">
+                    <button
+                      type="button"
+                      className={`remoteChBtn ${isSelected ? 'remoteChBtn--active' : ''} ${
+                        isFailed ? 'remoteChBtn--dim' : ''
+                      }`}
+                      onClick={() => handleSelectChannel(ch, true)}
+                    >
+                      <span className="remoteChBtn__logoWrap">
+                        {ch.logo ? (
+                          <img
+                            src={ch.logo}
+                            alt=""
+                            className="remoteChBtn__logo"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span className="remoteChBtn__flag">{flag}</span>
+                        )}
                       </span>
-                    </span>
-                    <span className="remoteChBtn__play">{isSelected ? '●' : '▶'}</span>
-                  </button>
+                      <span className="remoteChBtn__meta">
+                        <span className="remoteChBtn__name">{ch.name}</span>
+                        <span className="remoteChBtn__sub">
+                          {flag} {ch.category}
+                        </span>
+                      </span>
+                      <span className="remoteChBtn__play">{isSelected ? '●' : '▶'}</span>
+                    </button>
+                    {ch.country === 'CUSTOM' && (
+                      <button
+                        type="button"
+                        className="remoteChDelBtn"
+                        onClick={() => handleRemoveCustomChannel(ch.id)}
+                        aria-label={`${ch.name} entfernen`}
+                        title="Sender entfernen"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -910,8 +1010,28 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
             </div>
           </div>
 
+          <div className="chipRow dmaxSeriesChips" role="group" aria-label="DMAX Reihen filtern">
+            <button
+              type="button"
+              className={`filterChip ${dmaxSeriesFilter === 'ALL' ? 'filterChip--active' : ''}`}
+              onClick={() => setDmaxSeriesFilter('ALL')}
+            >
+              Alle ({DMAX_YOUTUBE_EPISODES.length})
+            </button>
+            {dmaxSeriesList.map(({ series, count }) => (
+              <button
+                key={series}
+                type="button"
+                className={`filterChip ${dmaxSeriesFilter === series ? 'filterChip--active' : ''}`}
+                onClick={() => setDmaxSeriesFilter(series)}
+              >
+                {series} ({count})
+              </button>
+            ))}
+          </div>
+
           <div className="dmaxYtGrid">
-            {DMAX_YOUTUBE_EPISODES.map((ep) => {
+            {filteredDmaxEpisodes.map((ep) => {
               const isSelected =
                 nowPlaying?.kind === 'episode' && nowPlaying.episode.id === ep.id;
               return (
@@ -930,6 +1050,9 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
                     />
                     <span className="dmaxYtCard__seriesBadge">{ep.series}</span>
                     <span className="dmaxYtCard__lang">{ep.language}</span>
+                    {ep.duration && (
+                      <span className="dmaxYtCard__duration">{ep.duration}</span>
+                    )}
                   </div>
                   <div className="dmaxYtCard__body">
                     <h3 className="dmaxYtCard__title">{ep.title}</h3>
@@ -1170,78 +1293,54 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
         </section>
       )}
 
-      {/* PANEL D: EIGENE M3U PLAYLIST IMPORTIEREN */}
+      {/* PANEL D: EIGENE SENDER & M3U (EINFACH & INTUITIV) */}
       {subTab === 'm3u' && (
-        <section className="remotePanel" aria-label="Eigene M3U Playlist importieren">
-          <div className="remotePanel__head">
-            <div>
-              <h2 className="remotePanel__title">📁 Eigene M3U-Playlist importieren</h2>
-              <p className="remotePanel__sub">
-                Importierte Sender bleiben lokal auf deinem Gerät und erscheinen im Tab „📺 Sender“.
-              </p>
-            </div>
-          </div>
-
-          <div className="m3uPanel">
-            <form className="m3uUrlForm" onSubmit={handleImportM3uUrl}>
-              <input
-                type="url"
-                value={m3uUrl}
-                onChange={(e) => setM3uUrl(e.target.value)}
-                placeholder="https://…/playlist.m3u8"
-                className="alertAddForm__input"
-              />
-              <button
-                type="submit"
-                className="primaryCta"
-                disabled={m3uBusy || !m3uUrl.trim()}
-              >
-                {m3uBusy ? '⏳ Lädt…' : 'URL laden'}
-              </button>
-            </form>
-
-            <div className="m3uRawBlock">
-              <textarea
-                rows={4}
-                value={m3uRaw}
-                onChange={(e) => setM3uRaw(e.target.value)}
-                placeholder={'Oder #EXTM3U-Text hier einfügen…\n#EXTINF:-1,Mein Sender\nhttps://…/stream.m3u8'}
-                className="m3uTextarea"
-              />
-              <div className="m3uRawActions">
-                <button
-                  type="button"
-                  className="liveSecondaryBtn"
-                  onClick={handleImportM3uText}
-                  disabled={!m3uRaw.trim()}
-                >
-                  Text importieren
-                </button>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".m3u,.m3u8,.txt"
-                  onChange={handleM3uFileChange}
-                  style={{ display: 'none' }}
-                />
-                <button
-                  type="button"
-                  className="liveSecondaryBtn"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  📄 .m3u-Datei wählen
-                </button>
-                {customChannels.length > 0 && (
-                  <button
-                    type="button"
-                    className="alertRemoveBtn"
-                    onClick={handleClearCustomM3u}
-                  >
-                    🗑 Eigene ({customChannels.length}) leeren
-                  </button>
-                )}
+        <section className="remotePanel" aria-label="Eigene Sender und M3U">
+          {/* CARD 1: EINZELNEN SENDER / STREAM HINZUFÜGEN */}
+          <div className="m3uPanel m3uPanel--primary">
+            <div className="m3uPanel__head">
+              <div>
+                <h2 className="remotePanel__title">➕ Einzelnen Sender / Stream hinzufügen</h2>
+                <p className="remotePanel__sub">
+                  Einfach Namen und Stream-Link (.m3u8) eingeben – der Sender bleibt lokal auf deinem Gerät und erscheint sofort unter „📺 Sender“.
+                </p>
               </div>
             </div>
+
+            <form className="singleChForm" onSubmit={handleAddSingleChannel}>
+              <label className="singleChField">
+                <span className="singleChField__label">Sendername</span>
+                <input
+                  type="text"
+                  value={singleName}
+                  onChange={(e) => setSingleName(e.target.value)}
+                  placeholder="z. B. DMAX, Mein Sender"
+                  className="alertAddForm__input"
+                  autoComplete="off"
+                />
+              </label>
+
+              <label className="singleChField">
+                <span className="singleChField__label">Stream-Link (.m3u8)</span>
+                <input
+                  type="url"
+                  value={singleUrl}
+                  onChange={(e) => setSingleUrl(e.target.value)}
+                  placeholder="https://…/stream.m3u8"
+                  className="alertAddForm__input"
+                  autoComplete="off"
+                  required
+                />
+              </label>
+
+              <button
+                type="submit"
+                className="primaryCta singleChSubmit"
+                disabled={!singleUrl.trim()}
+              >
+                + Als Sender speichern
+              </button>
+            </form>
 
             {m3uFeedback && (
               <div
@@ -1251,6 +1350,125 @@ export default function LiveTvView({ onStartZapping }: LiveTvViewProps) {
                 role="status"
               >
                 {m3uFeedback.text}
+              </div>
+            )}
+
+            {customChannels.length > 0 && (
+              <div className="customChList">
+                <div className="customChList__head">
+                  <strong>📁 Deine eigenen Sender ({customChannels.length})</strong>
+                  <button
+                    type="button"
+                    className="alertRemoveBtn"
+                    onClick={handleClearCustomM3u}
+                  >
+                    🗑 Alle leeren
+                  </button>
+                </div>
+                <div className="customChList__items">
+                  {customChannels.map((ch) => {
+                    const isPlaying =
+                      nowPlaying?.kind === 'channel' && nowPlaying.channel.id === ch.id;
+                    let shortHost = '';
+                    try {
+                      shortHost = new URL(ch.streamUrl).hostname.replace(/^www\./, '');
+                    } catch {
+                      shortHost = ch.streamUrl.slice(0, 32);
+                    }
+                    return (
+                      <div key={ch.id} className="customChRow">
+                        <button
+                          type="button"
+                          className={`customChRow__play ${isPlaying ? 'customChRow__play--active' : ''}`}
+                          onClick={() => handleSelectChannel(ch, true)}
+                        >
+                          <span className="customChRow__icon">{isPlaying ? '●' : '▶'}</span>
+                          <span className="customChRow__info">
+                            <span className="customChRow__name">{ch.name}</span>
+                            <span className="customChRow__host">{shortHost}</span>
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="customChRow__del"
+                          onClick={() => handleRemoveCustomChannel(ch.id)}
+                          aria-label={`${ch.name} löschen`}
+                          title="Entfernen"
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* CARD 2 (EINKLAPPBAR): GANZE M3U-PLAYLIST LADEN */}
+          <div className="m3uPanel m3uPanel--secondary">
+            <button
+              type="button"
+              className="m3uCollapseToggle"
+              aria-expanded={playlistOpen}
+              onClick={() => setPlaylistOpen((v) => !v)}
+            >
+              <span>📋 Ganze M3U-Playlist laden (URL oder Datei)</span>
+              <span className="m3uCollapseToggle__chev">{playlistOpen ? '▾' : '▸'}</span>
+            </button>
+
+            {playlistOpen && (
+              <div className="m3uCollapseBody">
+                <form className="m3uUrlForm" onSubmit={handleImportM3uUrl}>
+                  <input
+                    type="url"
+                    value={m3uUrl}
+                    onChange={(e) => setM3uUrl(e.target.value)}
+                    placeholder="https://…/playlist.m3u8"
+                    className="alertAddForm__input"
+                  />
+                  <button
+                    type="submit"
+                    className="primaryCta"
+                    disabled={m3uBusy || !m3uUrl.trim()}
+                  >
+                    {m3uBusy ? '⏳ Lädt…' : 'URL laden'}
+                  </button>
+                </form>
+
+                <div className="m3uRawBlock">
+                  <textarea
+                    rows={3}
+                    value={m3uRaw}
+                    onChange={(e) => setM3uRaw(e.target.value)}
+                    placeholder={'Oder #EXTM3U-Text hier einfügen…\n#EXTINF:-1,Mein Sender\nhttps://…/stream.m3u8'}
+                    className="m3uTextarea"
+                  />
+                  <div className="m3uRawActions">
+                    <button
+                      type="button"
+                      className="liveSecondaryBtn"
+                      onClick={handleImportM3uText}
+                      disabled={!m3uRaw.trim()}
+                    >
+                      Text importieren
+                    </button>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".m3u,.m3u8,.txt"
+                      onChange={handleM3uFileChange}
+                      style={{ display: 'none' }}
+                    />
+                    <button
+                      type="button"
+                      className="liveSecondaryBtn"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      📄 .m3u-Datei wählen
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
           </div>
