@@ -707,14 +707,15 @@ function isAllowedPlutoHost(hostname) {
   return h === 'pluto.tv' || h.endsWith('.pluto.tv');
 }
 
-async function getPlutoBootSession(region, { force = false } = {}) {
+async function getPlutoBootSession(region, channelId = '', { force = false } = {}) {
   const norm = normalizePlutoRegion(region);
-  const cached = plutoBootCache.get(norm);
+  const cacheKey = channelId ? `${norm}:${channelId}` : norm;
+  const cached = plutoBootCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.fetchedAt < PLUTO_BOOT_TTL_MS) {
     return cached;
   }
-  if (!force && plutoBootInFlight.has(norm)) {
-    return plutoBootInFlight.get(norm);
+  if (!force && plutoBootInFlight.has(cacheKey)) {
+    return plutoBootInFlight.get(cacheKey);
   }
 
   const task = (async () => {
@@ -753,16 +754,16 @@ async function getPlutoBootSession(region, { force = false } = {}) {
       sessionToken: String(sessionToken),
       fetchedAt: Date.now(),
     };
-    plutoBootCache.set(norm, entry);
+    plutoBootCache.set(cacheKey, entry);
     return entry;
   })();
 
-  plutoBootInFlight.set(norm, task);
+  plutoBootInFlight.set(cacheKey, task);
   try {
     return await task;
   } finally {
-    if (plutoBootInFlight.get(norm) === task) {
-      plutoBootInFlight.delete(norm);
+    if (plutoBootInFlight.get(cacheKey) === task) {
+      plutoBootInFlight.delete(cacheKey);
     }
   }
 }
@@ -771,7 +772,7 @@ export async function resolvePlutoMasterUrl(region, channelId, { force = false }
   if (!/^[0-9a-f]{24}$/i.test(String(channelId || ''))) {
     throw new Error('Invalid Pluto channelId');
   }
-  const session = await getPlutoBootSession(region, { force });
+  const session = await getPlutoBootSession(region, channelId, { force });
   const qs = session.stitcherParams
     ? `${session.stitcherParams}&jwt=${encodeURIComponent(session.sessionToken)}&masterJWTPassthrough=true`
     : `jwt=${encodeURIComponent(session.sessionToken)}&masterJWTPassthrough=true`;
