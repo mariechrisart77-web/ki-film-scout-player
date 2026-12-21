@@ -865,13 +865,20 @@ export async function fetchPlutoVariantPlaylist(encodedUrl) {
     return { ok: false, status: 400, error: 'Invalid playlist parameter' };
   }
 
-  const resp = await fetch(targetUrl, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-      Accept: 'application/vnd.apple.mpegurl, application/x-mpegURL, */*',
-    },
-    signal: AbortSignal.timeout(10_000),
-  });
+  const doFetch = () =>
+    fetch(targetUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        Accept: 'application/vnd.apple.mpegurl, application/x-mpegURL, */*',
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+  let resp = await doFetch();
+  if (resp.status === 502 || resp.status === 503) {
+    try { await resp.body?.cancel(); } catch {}
+    await new Promise((r) => setTimeout(r, 250));
+    resp = await doFetch();
+  }
   if (!resp.ok) {
     try { await resp.body?.cancel(); } catch {}
     return { ok: false, status: resp.status, error: `Pluto variant HTTP ${resp.status}` };

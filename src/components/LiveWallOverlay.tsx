@@ -96,9 +96,16 @@ function LiveWallTile({
             return prev;
           });
         }
-      }, 8000);
+      }, 11000);
 
-      const canNativeHls = video.canPlayType('application/vnd.apple.mpegurl') !== '';
+      const isAppleSafari =
+        typeof navigator !== 'undefined' &&
+        (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+          /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent));
+      const canNativeHls =
+        isAppleSafari &&
+        (video.canPlayType('application/vnd.apple.mpegurl') !== '' ||
+          video.canPlayType('application/x-mpegURL') !== '');
       if (canNativeHls) {
         video.src = channel.streamUrl;
         video.load();
@@ -110,9 +117,9 @@ function LiveWallTile({
           startLevel: 0,
           maxBufferLength: 6,
           maxMaxBufferLength: 10,
-          manifestLoadingTimeOut: 5500,
-          levelLoadingTimeOut: 5500,
-          fragLoadingTimeOut: 7000,
+          manifestLoadingTimeOut: 8000,
+          levelLoadingTimeOut: 8000,
+          fragLoadingTimeOut: 10000,
         });
         hls.autoLevelCapping = 0;
         hls.loadSource(channel.streamUrl);

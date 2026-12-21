@@ -706,10 +706,16 @@ export default function SmartPlayer({
 
     // Prefer native Apple HLS on iOS/Safari FIRST (iOS 17.1+ reports Hls.isSupported()=true via ManagedMediaSource,
     // but native HLS is required for smooth iOS System-PiP and CORS-free playback of Pluto TV ES streams!)
-    const supportsNativeHls = Boolean(
-      video.canPlayType('application/vnd.apple.mpegurl') ||
-        video.canPlayType('application/x-mpegURL')
-    );
+    const isAppleSafari =
+      typeof navigator !== 'undefined' &&
+      (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        /^((?!chrome|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent));
+    const supportsNativeHls =
+      isAppleSafari &&
+      Boolean(
+        video.canPlayType('application/vnd.apple.mpegurl') ||
+          video.canPlayType('application/x-mpegURL')
+      );
 
     if (supportsNativeHls) {
       video.src = channel.streamUrl;
