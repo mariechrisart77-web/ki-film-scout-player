@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import net from 'node:net';
 
 export const DEFAULT_PROGRAM_ALERTS = [
@@ -685,9 +686,201 @@ const PLUTO_ES_CRIME_CHANNELS = [
   },
 ];
 
+
+// --- Pluto TV v4 Boot + v2 Stitcher HLS Manifest Proxy ---
+const PLUTO_BOOT_TTL_MS = 20 * 60 * 1000;
+const PLUTO_REGION_IPS = {
+  es: '83.44.12.5',
+  de: '91.64.12.5',
+  latam: '181.46.12.5',
+};
+const plutoBootCache = new Map();
+const plutoBootInFlight = new Map();
+
+function normalizePlutoRegion(region) {
+  const r = String(region || 'es').toLowerCase();
+  return Object.prototype.hasOwnProperty.call(PLUTO_REGION_IPS, r) ? r : 'es';
+}
+
+function isAllowedPlutoHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  return h === 'pluto.tv' || h.endsWith('.pluto.tv');
+}
+
+async function getPlutoBootSession(region, { force = false } = {}) {
+  const norm = normalizePlutoRegion(region);
+  const cached = plutoBootCache.get(norm);
+  if (!force && cached && Date.now() - cached.fetchedAt < PLUTO_BOOT_TTL_MS) {
+    return cached;
+  }
+  if (!force && plutoBootInFlight.has(norm)) {
+    return plutoBootInFlight.get(norm);
+  }
+
+  const task = (async () => {
+    const clientId = crypto.randomUUID();
+    const bootUrl =
+      'https://boot.pluto.tv/v4/start?appName=web' +
+      '&appVersion=8.0.0-111b2b9dc00bd0bea9030b30662159ed9e7c8bc6' +
+      '&deviceVersion=122.0.0&deviceModel=web&deviceMake=chrome&deviceType=web' +
+      `&clientID=${clientId}&clientModelNumber=1.0.0&serverSideAds=false&drmCapabilities=widevine:L3`;
+
+    const resp = await fetch(bootUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        'X-Forwarded-For': PLUTO_REGION_IPS[norm],
+        Accept: 'application/json',
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    if (!resp.ok) {
+      throw new Error(`Pluto boot HTTP ${resp.status}`);
+    }
+
+    const data = await resp.json();
+    const stitcher = data?.servers?.stitcher;
+    const stitcherParams = data?.stitcherParams || '';
+    const sessionToken = data?.sessionToken || '';
+    if (!stitcher || !sessionToken) {
+      throw new Error('Pluto boot missing stitcher or sessionToken');
+    }
+
+    const entry = {
+      region: norm,
+      stitcher: String(stitcher).replace(/\/+$/, ''),
+      stitcherParams: String(stitcherParams),
+      sessionToken: String(sessionToken),
+      fetchedAt: Date.now(),
+    };
+    plutoBootCache.set(norm, entry);
+    return entry;
+  })();
+
+  plutoBootInFlight.set(norm, task);
+  try {
+    return await task;
+  } finally {
+    if (plutoBootInFlight.get(norm) === task) {
+      plutoBootInFlight.delete(norm);
+    }
+  }
+}
+
+export async function resolvePlutoMasterUrl(region, channelId, { force = false } = {}) {
+  if (!/^[0-9a-f]{24}$/i.test(String(channelId || ''))) {
+    throw new Error('Invalid Pluto channelId');
+  }
+  const session = await getPlutoBootSession(region, { force });
+  const qs = session.stitcherParams
+    ? `${session.stitcherParams}&jwt=${encodeURIComponent(session.sessionToken)}&masterJWTPassthrough=true`
+    : `jwt=${encodeURIComponent(session.sessionToken)}&masterJWTPassthrough=true`;
+  return `${session.stitcher}/v2/stitch/hls/channel/${channelId}/master.m3u8?${qs}`;
+}
+
+function encodePlutoProxyUrl(absUrl) {
+  const b64 = Buffer.from(absUrl, 'utf8').toString('base64url');
+  return `/api/live-tv/pluto-playlist?u=${b64}`;
+}
+
+function rewritePlutoM3u8(body, baseUrl, mode) {
+  const lines = String(body || '').split(/\r?\n/);
+  const out = lines.map((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return line;
+    if (trimmed.startsWith('#')) {
+      if (!trimmed.includes('URI="')) return line;
+      return line.replace(/URI="([^"]+)"/g, (_m, rawUri) => {
+        try {
+          const abs = new URL(rawUri, baseUrl).toString();
+          if (mode === 'master') {
+            const u = new URL(abs);
+            if (isAllowedPlutoHost(u.hostname)) {
+              return `URI="${encodePlutoProxyUrl(abs)}"`;
+            }
+          }
+          return `URI="${abs}"`;
+        } catch {
+          return `URI="${rawUri}"`;
+        }
+      });
+    }
+    try {
+      const abs = new URL(trimmed, baseUrl).toString();
+      if (mode === 'master') {
+        const u = new URL(abs);
+        if (isAllowedPlutoHost(u.hostname)) {
+          return encodePlutoProxyUrl(abs);
+        }
+      }
+      return abs;
+    } catch {
+      return line;
+    }
+  });
+  return out.join('\n');
+}
+
+export async function fetchPlutoMasterPlaylist(region, channelId) {
+  if (!/^[0-9a-f]{24}$/i.test(String(channelId || ''))) {
+    return { ok: false, status: 400, error: 'Invalid Pluto channelId' };
+  }
+  const fetchOnce = async (force) => {
+    const targetUrl = await resolvePlutoMasterUrl(region, channelId, { force });
+    const resp = await fetch(targetUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        Accept: 'application/vnd.apple.mpegurl, application/x-mpegURL, */*',
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    return { resp, targetUrl };
+  };
+
+  let { resp, targetUrl } = await fetchOnce(false);
+  if (resp.status === 401 || resp.status === 403) {
+    try { await resp.body?.cancel(); } catch {}
+    ({ resp, targetUrl } = await fetchOnce(true));
+  }
+  if (!resp.ok) {
+    try { await resp.body?.cancel(); } catch {}
+    return { ok: false, status: resp.status, error: `Pluto master HTTP ${resp.status}` };
+  }
+  const text = await resp.text();
+  return { ok: true, status: 200, body: rewritePlutoM3u8(text, targetUrl, 'master') };
+}
+
+export async function fetchPlutoVariantPlaylist(encodedUrl) {
+  if (!encodedUrl || typeof encodedUrl !== 'string' || encodedUrl.length > 4096) {
+    return { ok: false, status: 400, error: 'Missing playlist parameter' };
+  }
+  let targetUrl;
+  try {
+    targetUrl = Buffer.from(encodedUrl, 'base64url').toString('utf8');
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== 'https:' || !isAllowedPlutoHost(parsed.hostname)) {
+      return { ok: false, status: 403, error: 'Disallowed host' };
+    }
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid playlist parameter' };
+  }
+
+  const resp = await fetch(targetUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+      Accept: 'application/vnd.apple.mpegurl, application/x-mpegURL, */*',
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!resp.ok) {
+    try { await resp.body?.cancel(); } catch {}
+    return { ok: false, status: resp.status, error: `Pluto variant HTTP ${resp.status}` };
+  }
+  const text = await resp.text();
+  return { ok: true, status: 200, body: rewritePlutoM3u8(text, targetUrl, 'variant') };
+}
+
 function buildPlutoEsCrimeChannels() {
-  const sid = 'b9e2b4b1-4b2c-4f2d-9c3d-1234567890ab';
-  const did = 'a1c2d3e4-5f6a-4b7c-8d9e-0987654321fe';
   return PLUTO_ES_CRIME_CHANNELS.map((c) => ({
     id: c.id,
     name: c.name,
@@ -696,7 +889,7 @@ function buildPlutoEsCrimeChannels() {
     description: c.description,
     plutoId: c.plutoId,
     logo: c.logo,
-    streamUrl: `https://cfd-v4-service-channel-stitcher-use1-1.prd.pluto.tv/stitch/hls/channel/${c.plutoId}/master.m3u8?appName=web&appVersion=unknown&clientTime=0&deviceDNT=0&deviceId=${did}&deviceMake=Chrome&deviceModel=web&deviceType=web&deviceVersion=unknown&includeExtendedEvents=false&serverSideAds=false&sid=${sid}`,
+    streamUrl: `/api/live-tv/pluto/es/${c.plutoId}/master.m3u8`,
     webUrl: c.webUrl,
     source: 'Pluto TV ES',
   }));
@@ -789,7 +982,7 @@ const DMAX_STYLE_FAST_CHANNELS = [
     name: 'Pluto TV Motor ES',
     category: 'Action & Motor',
     description: 'Autos, Werkstätten, Tuning & Motorsport wie bei DMAX (ES)',
-    streamUrl: 'https://jmp2.uk/plu-6080345ebb49b90007ce0baf.m3u8',
+    streamUrl: '/api/live-tv/pluto/es/6080345ebb49b90007ce0baf/master.m3u8',
     source: 'Pluto TV ES',
   },
   {
@@ -797,7 +990,7 @@ const DMAX_STYLE_FAST_CHANNELS = [
     name: 'C4 en Alerta (LATAM)',
     category: 'Crime & Polizei',
     description: 'Aktuelle Polizei-Einsätze & Sicherheits-Reportagen (LATAM)',
-    streamUrl: 'https://jmp2.uk/plu-673f7446030a2c0008231bc3.m3u8',
+    streamUrl: '/api/live-tv/pluto/latam/673f7446030a2c0008231bc3/master.m3u8',
     source: 'Pluto TV LATAM',
   },
   {
@@ -805,7 +998,7 @@ const DMAX_STYLE_FAST_CHANNELS = [
     name: 'Pluto TV Investiga (LATAM)',
     category: 'Crime & Polizei',
     description: 'True Crime, Verbrechen & Ermittlungs-Dokus (LATAM)',
-    streamUrl: 'https://jmp2.uk/plu-5dcde27ffae9520009c0c75a.m3u8',
+    streamUrl: '/api/live-tv/pluto/latam/5dcde27ffae9520009c0c75a/master.m3u8',
     source: 'Pluto TV LATAM',
   },
   {
@@ -813,7 +1006,7 @@ const DMAX_STYLE_FAST_CHANNELS = [
     name: 'Dr. G (LATAM)',
     category: 'Crime & Polizei',
     description: 'Rechtsmedizin-Doku: Dr. G klärt mysteriöse Todesfälle (LATAM)',
-    streamUrl: 'https://jmp2.uk/plu-697c9bc2a7ce9d5a3d83504a.m3u8',
+    streamUrl: '/api/live-tv/pluto/latam/697c9bc2a7ce9d5a3d83504a/master.m3u8',
     source: 'Pluto TV LATAM',
   },
   {
@@ -821,7 +1014,7 @@ const DMAX_STYLE_FAST_CHANNELS = [
     name: 'Misterios sin Resolver (LATAM)',
     category: 'Crime & Polizei',
     description: 'Kult-Mystery- & Krimi-Reihe rund um ungelöste Fälle (LATAM)',
-    streamUrl: 'https://jmp2.uk/plu-5f610042272f68000867685b.m3u8',
+    streamUrl: '/api/live-tv/pluto/latam/5f610042272f68000867685b/master.m3u8',
     source: 'Pluto TV LATAM',
   },
   {
@@ -829,7 +1022,7 @@ const DMAX_STYLE_FAST_CHANNELS = [
     name: 'Pluto TV Aventura (LATAM)',
     category: 'Doku & Wissen',
     description: 'Survival, Expeditionen & Abenteuer im DMAX-Stil (LATAM)',
-    streamUrl: 'https://jmp2.uk/plu-5ddc266f80e3550009136843.m3u8',
+    streamUrl: '/api/live-tv/pluto/latam/5ddc266f80e3550009136843/master.m3u8',
     source: 'Pluto TV LATAM',
   },
   {
@@ -837,7 +1030,7 @@ const DMAX_STYLE_FAST_CHANNELS = [
     name: 'Pluto TV Series de Crimen (LATAM)',
     category: 'Crime & Polizei',
     description: 'Spannende Krimi- & Polizei-Serien rund um die Uhr (LATAM)',
-    streamUrl: 'https://jmp2.uk/plu-655f62ff954b020008c91ec6.m3u8',
+    streamUrl: '/api/live-tv/pluto/latam/655f62ff954b020008c91ec6/master.m3u8',
     source: 'Pluto TV LATAM',
   },
   {
@@ -845,7 +1038,7 @@ const DMAX_STYLE_FAST_CHANNELS = [
     name: 'COPS LATAM',
     category: 'Crime & Polizei',
     description: 'Echte Polizeistreifen & Einsätze live begleitet (LATAM)',
-    streamUrl: 'https://jmp2.uk/plu-6419ab7c9189ce000865a469.m3u8',
+    streamUrl: '/api/live-tv/pluto/latam/6419ab7c9189ce000865a469/master.m3u8',
     source: 'Pluto TV LATAM',
   },
 ];
@@ -983,11 +1176,11 @@ async function fetchGermanChannels() {
 }
 
 const CURATED_MOVIE_CHANNELS = [
-  { id: 'es-fast-pluto-cine-accion', name: 'Pluto TV Cine Acción', country: 'ES', category: 'Kino & Serien', description: 'Actionfilme rund um die Uhr auf Spanisch – viel Tempo, Verfolgungsjagden und bekannte Stars.', streamUrl: 'https://jmp2.uk/plu-5dcb62e63d4d8f0009f36881.m3u8', source: 'Pluto TV ES' },
-  { id: 'es-fast-pluto-scifi', name: 'Pluto TV Sci-Fi', country: 'ES', category: 'Kino & Serien', description: 'Science-Fiction-Filme und -Serien auf Spanisch.', streamUrl: 'https://jmp2.uk/plu-5b4fc274694c027be6ed3eea.m3u8', source: 'Pluto TV ES' },
+  { id: 'es-fast-pluto-cine-accion', name: 'Pluto TV Cine Acción', country: 'ES', category: 'Kino & Serien', description: 'Actionfilme rund um die Uhr auf Spanisch – viel Tempo, Verfolgungsjagden und bekannte Stars.', streamUrl: '/api/live-tv/pluto/es/5dcb62e63d4d8f0009f36881/master.m3u8', source: 'Pluto TV ES' },
+  { id: 'es-fast-pluto-scifi', name: 'Pluto TV Sci-Fi', country: 'ES', category: 'Kino & Serien', description: 'Science-Fiction-Filme und -Serien auf Spanisch.', streamUrl: '/api/live-tv/pluto/es/5b4fc274694c027be6ed3eea/master.m3u8', source: 'Pluto TV ES' },
   { id: 'es-fast-runtime-espanol', name: 'Runtime Español', country: 'ES', category: 'Kino & Serien', description: 'Spanischer 720p-Spielfilmsender mit Action, Thrillern und Hollywood-Titeln.', streamUrl: 'https://run-rt-uh-roku.otteravision.com/run/rt_uh/rt_uh.m3u8', source: 'Runtime' },
-  { id: 'de-fast-pluto-movies', name: 'Pluto TV Movies', country: 'DE', category: 'Kino & Serien', description: 'Deutscher Pluto-Hauptfilmkanal mit wechselnden Spielfilmen von Action bis Thriller.', streamUrl: 'https://jmp2.uk/plu-5c5c3b948002db3c3e0b262e.m3u8', source: 'Pluto TV DE' },
-  { id: 'de-fast-moviedome', name: 'Moviedome', country: 'DE', category: 'Kino & Serien', description: 'Deutscher 24/7-Spielfilmkanal mit Genre- und Action-Filmen.', streamUrl: 'https://jmp2.uk/plu-615c1e5ce3039400070a0547.m3u8', source: 'Pluto TV DE' },
+  { id: 'de-fast-pluto-movies', name: 'Pluto TV Movies', country: 'DE', category: 'Kino & Serien', description: 'Deutscher Pluto-Hauptfilmkanal mit wechselnden Spielfilmen von Action bis Thriller.', streamUrl: '/api/live-tv/pluto/de/5c5c3b948002db3c3e0b262e/master.m3u8', source: 'Pluto TV DE' },
+  { id: 'de-fast-moviedome', name: 'Moviedome', country: 'DE', category: 'Kino & Serien', description: 'Deutscher 24/7-Spielfilmkanal mit Genre- und Action-Filmen.', streamUrl: '/api/live-tv/pluto/de/615c1e5ce3039400070a0547/master.m3u8', source: 'Pluto TV DE' },
 ].map((c) => ({ ...c, logo: '', webUrl: '' }));
 
 function withCurated(list, country) {
@@ -1126,9 +1319,14 @@ const SCAN_TTL_MS = 30 * 60 * 1000; // 30 minutes
 let scanCache = { fetchedAt: 0, data: null };
 let scanInFlight = null;
 
-async function probeStreamUrl(url) {
+async function probeStreamUrl(rawUrl) {
   const startedAt = Date.now();
   try {
+    let url = rawUrl;
+    const plutoMatch = String(rawUrl || '').match(/^\/api\/live-tv\/pluto\/(es|de|latam)\/([0-9a-f]{24})\/master\.m3u8$/i);
+    if (plutoMatch) {
+      url = await resolvePlutoMasterUrl(plutoMatch[1], plutoMatch[2]);
+    }
     const resp = await fetch(url, {
       method: 'GET',
       redirect: 'follow',

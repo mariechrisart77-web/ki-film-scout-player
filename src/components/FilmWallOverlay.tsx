@@ -46,7 +46,7 @@ export default function FilmWallOverlay({
     return films;
   }, [films, filter]);
 
-  const pageSize = 8;
+  const pageSize = 12;
   const totalPages = Math.max(1, Math.ceil(filteredPool.length / pageSize));
   const safePage = page % totalPages;
   const startIdx = safePage * pageSize;
@@ -75,13 +75,13 @@ export default function FilmWallOverlay({
       className="kfWallOverlay"
       role="dialog"
       aria-modal="true"
-      aria-label="8er-Film-Wall"
+      aria-label="12er-Film-Wall"
       onClick={onClose}
     >
       <div className="kfWallSheet" onClick={(e) => e.stopPropagation()}>
         <header className="kfWallHeader">
           <div className="kfWallHeader__titleWrap">
-            <h2 className="kfWallHeader__title">🎬 8er-Film-Wall</h2>
+            <h2 className="kfWallHeader__title">🎬 12er-Film-Wall</h2>
             <span className="kfWallHeader__sub">{subtitle}</span>
           </div>
           <div className="kfWallHeader__actions">
@@ -91,14 +91,14 @@ export default function FilmWallOverlay({
                 className="kfWallBtn kfWallBtn--next"
                 onClick={() => setPage((p) => (p + 1) % totalPages)}
               >
-                ↻ Andere 8
+                ↻ Andere 12
               </button>
             )}
             <button
               type="button"
               className="kfWallBtn kfWallBtn--close"
               onClick={onClose}
-              aria-label="8er-Film-Wall schließen"
+              aria-label="12er-Film-Wall schließen"
             >
               ✕ Schließen
             </button>
@@ -181,7 +181,7 @@ export default function FilmWallOverlay({
         )}
 
         <footer className="kfWallFooter">
-          8 Titel im Überblick · Tipp auf Kachel = sofort starten
+          12 Titel im Überblick · Tipp auf Kachel = sofort starten
         </footer>
       </div>
     </div>

@@ -1457,9 +1457,9 @@ export default function LiveTvView({
           prioritizeFiltered={isWallFiltered}
           titleOverride={
             countryFilter === 'ADULT'
-              ? '🔞 8er-Wall (18+ Test)'
+              ? '🔞 12er-Wall (18+ Test)'
               : categoryFilter !== 'ALL'
-              ? `▦ 8er-Wall · ${categoryFilter}`
+              ? `▦ 12er-Wall · ${categoryFilter}`
               : undefined
           }
           onSelectChannel={(ch) => handleSelectChannel(ch, false)}

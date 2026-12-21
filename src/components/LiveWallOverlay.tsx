@@ -217,7 +217,7 @@ export default function LiveWallOverlay({
   onSelectChannel,
   onClose,
 }: LiveWallOverlayProps) {
-  const pageSize = 8;
+  const pageSize = 12;
   const favIdSet = useMemo(() => new Set(favoriteChannels.map((c) => c.id)), [favoriteChannels]);
 
   const orderedPool = useMemo(() => {
@@ -343,13 +343,13 @@ export default function LiveWallOverlay({
       className="kfWallOverlay"
       role="dialog"
       aria-modal="true"
-      aria-label="8er-Live-Wall"
+      aria-label="12er-Live-Wall"
       onClick={onClose}
     >
       <div className="kfWallSheet" onClick={(e) => e.stopPropagation()}>
         <header className="kfWallHeader">
           <div className="kfWallHeader__titleWrap">
-            <h2 className="kfWallHeader__title">{titleOverride || '▦ 8er-Live-Wall'}</h2>
+            <h2 className="kfWallHeader__title">{titleOverride || '▦ 12er-Live-Wall'}</h2>
             <span className="kfWallHeader__sub">{subtitle}</span>
           </div>
           <div className="kfWallHeader__actions">
@@ -359,14 +359,14 @@ export default function LiveWallOverlay({
                 className="kfWallBtn kfWallBtn--next"
                 onClick={() => setPage((p) => p + 1)}
               >
-                ↻ Andere 8
+                ↻ Andere 12
               </button>
             )}
             <button
               type="button"
               className="kfWallBtn kfWallBtn--close"
               onClick={onClose}
-              aria-label="8er-Live-Wall schließen"
+              aria-label="12er-Live-Wall schließen"
             >
               ✕
             </button>
@@ -378,7 +378,7 @@ export default function LiveWallOverlay({
             <LiveWallTile
               key={ch.id}
               channel={ch}
-              staggerDelayMs={idx * 100}
+              staggerDelayMs={idx * 85}
               isCurrent={ch.id === currentChannelId}
               isFavorite={favIdSet.has(ch.id)}
               onSelect={() => {
@@ -391,7 +391,7 @@ export default function LiveWallOverlay({
         </div>
 
         <footer className="kfWallFooter">
-          8× Live stumm · Tipp auf Kachel = Vollbild mit Ton · Offline-Kacheln werden automatisch ersetzt
+          12× Live stumm · Tipp auf Kachel = Vollbild mit Ton · Offline-Kacheln werden automatisch ersetzt
         </footer>
       </div>
     </div>

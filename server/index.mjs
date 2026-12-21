@@ -14,6 +14,8 @@ import {
   getSpanishRadioStations,
   scanLiveTvChannels,
   fetchExternalM3u,
+  fetchPlutoMasterPlaylist,
+  fetchPlutoVariantPlaylist,
 } from './liveTv.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -940,6 +942,41 @@ app.get('/api/live-tv/tonight', async (req, res) => {
 app.get('/api/live-tv/radio', (_req, res) => {
   res.setHeader('Cache-Control', 'no-cache');
   res.json(getSpanishRadioStations());
+});
+
+
+app.get('/api/live-tv/pluto/:region/:channelId/master.m3u8', async (req, res) => {
+  try {
+    const { region, channelId } = req.params;
+    const result = await fetchPlutoMasterPlaylist(region, channelId);
+    if (!result.ok) {
+      return res.status(result.status || 502).type('text/plain').send(result.error || 'Pluto stream error');
+    }
+    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(result.body);
+  } catch (err) {
+    console.error('Failed to proxy Pluto master playlist:', err);
+    return res.status(502).type('text/plain').send('Pluto proxy error');
+  }
+});
+
+app.get('/api/live-tv/pluto-playlist', async (req, res) => {
+  try {
+    const u = typeof req.query.u === 'string' ? req.query.u : '';
+    const result = await fetchPlutoVariantPlaylist(u);
+    if (!result.ok) {
+      return res.status(result.status || 502).type('text/plain').send(result.error || 'Pluto variant error');
+    }
+    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.send(result.body);
+  } catch (err) {
+    console.error('Failed to proxy Pluto variant playlist:', err);
+    return res.status(502).type('text/plain').send('Pluto variant proxy error');
+  }
 });
 
 app.get('/api/live-tv/channels', async (_req, res) => {
