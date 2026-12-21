@@ -415,6 +415,10 @@ const ES_EXCLUDE_PATTERNS = [
   /catalunya\s*r[aà]dio|rac\s*1/i,
 ];
 
+const DE_EXCLUDE_PATTERNS = [
+  /^schlager\s*deluxe$/i, // 404 Not Found on 3qsdn.com (audited 2026-12-21)
+];
+
 const DE_PRIORITY_NAMES = [
   /^das\s*erste|^ard$/i,
   /^zdf$/i,
@@ -952,6 +956,7 @@ async function fetchGermanChannels() {
       const scored = [];
       for (const ch of parsed) {
         const cleanName = cleanGermanChannelName(ch.name);
+        if (DE_EXCLUDE_PATTERNS.some((re) => re.test(cleanName))) continue;
         const key = normalizeAlertText(cleanName);
         if (!key || seenNames.has(key)) continue;
         seenNames.add(key);
