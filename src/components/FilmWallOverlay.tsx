@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Film } from '../model/film';
 import Thumb from './Thumb';
+import useWallPreviews from './useWallPreviews';
 
 export type FilmWallFilter = 'ALL' | 'ADULT' | 'ES' | 'DE';
 
@@ -19,6 +20,7 @@ export default function FilmWallOverlay({
   onClose,
 }: FilmWallOverlayProps) {
   const [filter, setFilter] = useState<FilmWallFilter>(initialFilter);
+  const [gridRoot, setGridRoot] = useState<HTMLDivElement | null>(null);
 
   const counts = useMemo(
     () => ({
@@ -46,6 +48,12 @@ export default function FilmWallOverlay({
   }, [films, filter]);
 
   const visibleFilms = filteredPool;
+  const itemsKey = useMemo(
+    () => filter + JSON.stringify(filteredPool.map((film) => film.id)),
+    [filter, filteredPool]
+  );
+  // Film tiles are static posters. Load only posters actually in view.
+  const visiblePosters = useWallPreviews(gridRoot, itemsKey, true);
 
   const handleSetFilter = (next: FilmWallFilter) => {
     setFilter(next);
@@ -128,7 +136,7 @@ export default function FilmWallOverlay({
         {visibleFilms.length === 0 ? (
           <div className="kfWallEmpty">Keine Filme für diesen Filter gefunden.</div>
         ) : (
-          <div className="kfWallGrid kfWallGrid--scroll" key={filter}>
+          <div className="kfWallGrid kfWallGrid--scroll" key={filter} ref={setGridRoot}>
             {visibleFilms.map((film) => {
               const langBadge =
                 film.audioTracks.length > 0
@@ -139,13 +147,18 @@ export default function FilmWallOverlay({
                   key={film.id}
                   type="button"
                   className="kfWallTile kfFilmTile"
+                  data-wall-id={film.id}
                   onClick={() => {
                     onSelectFilm(film);
                     onClose();
                   }}
                   aria-label={`${film.title} abspielen`}
                 >
-                  <Thumb film={film} className="kfFilmTile__img" />
+                  {visiblePosters.has(film.id) ? (
+                    <Thumb film={film} className="kfFilmTile__img" />
+                  ) : (
+                    <div className="kfWallTile__placeholder" aria-hidden="true" />
+                  )}
 
                   <div className="kfFilmTile__topLeft">
                     {film.adult && <span className="kfFilmTile__badge kfFilmTile__badge--adult">18+</span>}

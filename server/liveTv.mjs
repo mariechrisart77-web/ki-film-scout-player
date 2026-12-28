@@ -731,7 +731,68 @@ function rewritePlutoM3u8(body, baseUrl, mode, region = '') {
   return out.join('\n');
 }
 
-export async function fetchPlutoMasterPlaylist(region, channelId) {
+const plutoMasterCache = new Map();
+const plutoMasterInFlight = new Map();
+
+function plutoWallMaster(body) {
+  const lines = String(body || '').split(/\r?\n/);
+  let best = -1;
+  let bestBandwidth = Infinity;
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith('#EXT-X-STREAM-INF:')) continue;
+    const m = lines[i].match(/[:,]BANDWIDTH=(\d+)/);
+    const bandwidth = m ? Number(m[1]) : Infinity;
+    if (lines[i + 1] && (best < 0 || bandwidth < bestBandwidth)) {
+      best = i;
+      bestBandwidth = bandwidth;
+    }
+  }
+  if (best < 0) return body;
+  const info = lines[best].replace(/,SUBTITLES="[^"]*"/g, '');
+  const variant = lines[best + 1].trim();
+  const wallVariant = variant.startsWith('/api/live-tv/pluto-playlist?') ? variant + '&wall=1' : variant;
+  return ['#EXTM3U', '#EXT-X-VERSION:3', info, wallVariant, ''].join('\n');
+}
+
+export async function fetchPlutoMasterPlaylist(region, channelId, { wall = false } = {}) {
+  const key = normalizePlutoRegion(region) + ':' + String(channelId || '').toLowerCase();
+  const session = plutoBootCache.get(key);
+  const cached = plutoMasterCache.get(key);
+  let result;
+  if (cached && session && cached.session === session && Date.now() - cached.at < 60_000) {
+    result = cached.result;
+  } else {
+    let task = plutoMasterInFlight.get(key);
+    if (!task) {
+      task = (async () => {
+        try {
+          const fresh = await fetchPlutoMasterPlaylistFresh(region, channelId);
+          const current = plutoBootCache.get(key);
+          if (fresh.ok) {
+            plutoMasterCache.set(key, { result: fresh, at: Date.now(), session: current });
+            while (plutoMasterCache.size > 120) plutoMasterCache.delete(plutoMasterCache.keys().next().value);
+            return fresh;
+          }
+          const old = plutoMasterCache.get(key);
+          if (old && Date.now() - old.at < 10 * 60_000) return old.result;
+          return fresh;
+        } catch (err) {
+          const old = plutoMasterCache.get(key);
+          if (old && Date.now() - old.at < 10 * 60_000) return old.result;
+          throw err;
+        } finally {
+          plutoMasterInFlight.delete(key);
+        }
+      })();
+      plutoMasterInFlight.set(key, task);
+    }
+    result = await task;
+  }
+  if (wall && result.ok) return { ...result, body: plutoWallMaster(result.body) };
+  return result;
+}
+
+async function fetchPlutoMasterPlaylistFresh(region, channelId) {
   if (!/^[0-9a-f]{24}$/i.test(String(channelId || ''))) {
     return { ok: false, status: 400, error: 'Invalid Pluto channelId' };
   }
@@ -912,6 +973,7 @@ async function pollPlutoDvr(entry, maxAge = 0) {
   if (maxAge > 0 && entry.buffer.initialized && Date.now() - entry.lastPoll < maxAge) {
     return { ok: true, status: 200, body: renderPlutoBuffer(entry.buffer) };
   }
+  entry.pollStartedAt = Date.now();
   entry.inFlight = (async () => {
     try {
       const session = plutoBootCache.get(entry.region + ':' + entry.channelId);
@@ -943,7 +1005,8 @@ async function pollPlutoDvr(entry, maxAge = 0) {
       }
 
       const parsed = parsePlutoPlaylist(result.body, url);
-      if (parsed.unsupported || !result.body.includes('#EXTM3U')) {
+      entry.unsupported = Boolean(parsed.unsupported || !result.body.includes('#EXTM3U'));
+      if (entry.unsupported) {
         return { ok: true, status: 200, body: rewritePlutoM3u8(result.body, url, 'variant') };
       }
       const peer = [...plutoDvrEntries.values()].find((e) =>
@@ -979,7 +1042,7 @@ function ensurePlutoDvrTimer() {
         plutoDvrEntries.delete(key);
         continue;
       }
-      if (!entry.inFlight && now - entry.lastPoll >= PLUTO_DVR_POLL_MS - 500) {
+      if (!entry.inFlight && now - (entry.pollStartedAt || entry.lastPoll) >= PLUTO_DVR_POLL_MS) {
         pollPlutoDvr(entry).catch(() => {});
       }
     }
@@ -989,7 +1052,7 @@ function ensurePlutoDvrTimer() {
         refreshPlutoDvrChannel(p.region, p.channelId).catch(() => {});
       }
     }
-  }, PLUTO_DVR_POLL_MS);
+  }, 1000);
   plutoDvrTimer.unref?.();
 }
 
@@ -1030,7 +1093,7 @@ async function fetchPlutoVariantRaw(targetUrl) {
   return { ok: true, status: 200, body: text };
 }
 
-export async function fetchPlutoVariantPlaylist(encodedUrl, regionHint = '') {
+export async function fetchPlutoVariantPlaylist(encodedUrl, regionHint = '', { wall = false } = {}) {
   if (!encodedUrl || typeof encodedUrl !== 'string' || encodedUrl.length > 4096) {
     return { ok: false, status: 400, error: 'Missing playlist parameter' };
   }
@@ -1047,7 +1110,20 @@ export async function fetchPlutoVariantPlaylist(encodedUrl, regionHint = '') {
 
   const region = ['es', 'de', 'latam'].includes(regionHint) ? regionHint : '';
   const entry = getPlutoDvrEntry(targetUrl, region, true);
-  if (entry) return pollPlutoDvr(entry, 2000);
+  if (entry) {
+    const age = Date.now() - entry.buffer.updatedAt;
+    if (entry.buffer.initialized && entry.buffer.segments.length && !entry.unsupported && age < 5 * 60_000) {
+      if (!entry.inFlight && Date.now() - (entry.pollStartedAt || entry.lastPoll) >= PLUTO_DVR_POLL_MS) {
+        pollPlutoDvr(entry).catch(() => {});
+      }
+      return { ok: true, status: 200, body: renderPlutoBuffer(entry.buffer, { wall }) };
+    }
+    const result = await pollPlutoDvr(entry, 2000);
+    if (wall && result.ok && entry.buffer.segments.length && !entry.unsupported) {
+      return { ...result, body: renderPlutoBuffer(entry.buffer, { wall: true }) };
+    }
+    return result;
+  }
   const result = await fetchPlutoVariantRaw(targetUrl);
   if (!result.ok) return result;
   return { ok: true, status: 200, body: rewritePlutoM3u8(result.body, targetUrl, 'variant') };

@@ -55,6 +55,43 @@ function formatRate(rate: number): string {
   return `${rate}×`;
 }
 
+function PlutoLivePill({
+  videoRef,
+  onJump,
+}: {
+  videoRef: { current: HTMLVideoElement | null };
+  onJump: () => void;
+}) {
+  const [behind, setBehind] = useState(0);
+  useEffect(() => {
+    const update = () => {
+      const v = videoRef.current;
+      if (!v || v.seekable.length === 0 || !Number.isFinite(v.currentTime)) return;
+      const diff = Math.max(0, Math.floor(v.seekable.end(v.seekable.length - 1) - v.currentTime));
+      setBehind((prev) => (prev === diff ? prev : diff));
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [videoRef]);
+  return (
+    <button
+      type="button"
+      className={'kfPlutoLivePill' + (behind > 12 ? ' kfPlutoLivePill--behind' : '')}
+      onClick={(e) => {
+        e.stopPropagation();
+        onJump();
+      }}
+      title="Zum aktuellen Live-Punkt springen"
+      aria-label="Zum aktuellen Live-Punkt springen"
+    >
+      {behind > 12
+        ? '-' + Math.floor(behind / 60) + ':' + String(behind % 60).padStart(2, '0') + ' · Live'
+        : '● LIVE'}
+    </button>
+  );
+}
+
 export default function SmartPlayer({
   kind,
   title,
@@ -83,6 +120,7 @@ export default function SmartPlayer({
   // Video / YouTube refs
   const videoRef = useRef<WebKitVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
+  const suspendedPlutoRef = useRef<{ url: string; lag: number; at: number } | null>(null);
   const ytHostRef = useRef<HTMLDivElement | null>(null);
   const ytPlayerRef = useRef<YTPlayer | null>(null);
   const ytReadyRef = useRef(false);
@@ -622,6 +660,30 @@ export default function SmartPlayer({
     const video = videoRef.current;
     if (!video) return;
 
+    // Release the main decoder completely while the preview wall is open.
+    if (paused) {
+      if (
+        channel.streamUrl.startsWith('/api/live-tv/pluto/') &&
+        video.seekable.length > 0 &&
+        Number.isFinite(video.currentTime)
+      ) {
+        const end = video.seekable.end(video.seekable.length - 1);
+        suspendedPlutoRef.current = {
+          url: channel.streamUrl,
+          lag: Math.max(0, end - video.currentTime),
+          at: Date.now(),
+        };
+      }
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // ignore
+      }
+      return;
+    }
+
     let hls: Hls | null = null;
     let cancelled = false;
     let settled = false;
@@ -729,8 +791,8 @@ export default function SmartPlayer({
         lowLatencyMode: !channel.streamUrl.startsWith('/api/live-tv/pluto/'),
         startLevel: 0,
         backBufferLength: 60,
-        maxBufferLength: 10,
-        maxMaxBufferLength: 20,
+        maxBufferLength: channel.streamUrl.startsWith('/api/live-tv/pluto/') ? 30 : 10,
+        maxMaxBufferLength: channel.streamUrl.startsWith('/api/live-tv/pluto/') ? 45 : 20,
         manifestLoadingTimeOut: 6000,
         fragLoadingTimeOut: 8000,
       });
@@ -770,19 +832,20 @@ export default function SmartPlayer({
       }
       hlsRef.current = null;
     };
-  }, [kind, channel?.streamUrl, startupTimeoutMs, isMini]);
+  }, [kind, channel?.streamUrl, startupTimeoutMs, isMini, paused]);
 
   // Pluto DVR: start once at 85% of the available window.
   const plutoDvrDoneRef = useRef<string | null>(null);
   const isPlutoDvr = kind === 'hls' && Boolean(channel?.streamUrl?.startsWith('/api/live-tv/pluto/'));
   useEffect(() => {
     plutoDvrDoneRef.current = null;
-    if (!isPlutoDvr || !channel?.streamUrl) return;
+    if (!isPlutoDvr || !channel?.streamUrl || paused) return;
     const video = videoRef.current;
     if (!video) return;
     const loadKey = channel.streamUrl;
     const startedAt = Date.now();
     let loaded = false;
+    let loadedAt = 0;
 
     const finish = () => {
       plutoDvrDoneRef.current = loadKey;
@@ -793,17 +856,42 @@ export default function SmartPlayer({
         cleanup();
         return;
       }
-      if (!loaded || video.readyState < 1 || video.seekable.length === 0) return;
+      if (!loaded || video.readyState < 2 || video.seekable.length === 0) return;
+      // Give Safari and hls.js a moment to honor EXT-X-START themselves.
+      if (Date.now() - loadedAt < 400) return;
       const start = video.seekable.start(0);
       const end = video.seekable.end(video.seekable.length - 1);
       if (!Number.isFinite(start) || !Number.isFinite(end)) return;
+
+      const saved = suspendedPlutoRef.current;
+      if (saved && saved.url === loadKey) {
+        suspendedPlutoRef.current = null;
+        finish();
+        const elapsed = (Date.now() - saved.at) / 1000;
+        const lag = saved.lag <= 12 ? 6 : saved.lag + elapsed;
+        const restored = end - lag;
+        const target = restored >= start
+          ? Math.max(start, Math.min(end - 3, restored))
+          : start + (end - start) * 0.85;
+        if (Math.abs(video.currentTime - target) > 8) {
+          try {
+            video.currentTime = target;
+          } catch {
+            // Keep the browser's default position.
+          }
+        }
+        return;
+      }
+      suspendedPlutoRef.current = null;
+
       if (end - start < 45) {
         if (Date.now() - startedAt > 8000) finish();
         return;
       }
       const target = start + (end - start) * 0.85;
       finish();
-      if (Math.abs(video.currentTime - target) > 3) {
+      const tolerance = Math.max(8, (end - start) * 0.04);
+      if (Math.abs(video.currentTime - target) > tolerance) {
         try {
           video.currentTime = target;
         } catch {
@@ -813,7 +901,7 @@ export default function SmartPlayer({
     };
     const onLoaded = () => {
       loaded = true;
-      attempt();
+      loadedAt = Date.now();
     };
     // Native controls: treat a seek after the user interacted with the video as manual.
     let userInteracted = false;
@@ -821,25 +909,25 @@ export default function SmartPlayer({
       userInteracted = true;
     };
     const onSeeking = () => {
-      if (userInteracted) finish();
+      if (userInteracted) {
+        suspendedPlutoRef.current = null;
+        finish();
+      }
     };
-    const events = ['durationchange', 'progress', 'canplay', 'playing', 'timeupdate'];
-    const timer = window.setInterval(attempt, 500);
+    const timer = window.setInterval(attempt, 400);
     function cleanup() {
       window.clearInterval(timer);
-      for (const ev of events) video?.removeEventListener(ev, attempt);
       video?.removeEventListener('loadedmetadata', onLoaded);
       video?.removeEventListener('pointerdown', onUserInteraction);
       video?.removeEventListener('keydown', onUserInteraction);
       video?.removeEventListener('seeking', onSeeking);
     }
-    for (const ev of events) video.addEventListener(ev, attempt);
     video.addEventListener('loadedmetadata', onLoaded);
     video.addEventListener('pointerdown', onUserInteraction);
     video.addEventListener('keydown', onUserInteraction);
     video.addEventListener('seeking', onSeeking);
     return cleanup;
-  }, [isPlutoDvr, channel?.streamUrl]);
+  }, [isPlutoDvr, channel?.streamUrl, paused]);
 
   // Pause/resume main HLS video when overlay (e.g. 8er-Live-Wall) is open
   useEffect(() => {
@@ -859,7 +947,7 @@ export default function SmartPlayer({
 
   // HLS Live edge monitor (timeshift indicator)
   useEffect(() => {
-    if (kind !== 'hls') return;
+    if (kind !== 'hls' || paused) return;
     const timer = window.setInterval(() => {
       const video = videoRef.current;
       if (!video) return;
@@ -873,12 +961,12 @@ export default function SmartPlayer({
         liveEdge = video.seekable.end(video.seekable.length - 1);
       }
       if (liveEdge !== null && Number.isFinite(video.currentTime)) {
-        const diff = Math.max(0, liveEdge - video.currentTime);
-        setBehindLiveSec(diff);
+        const diff = Math.max(0, Math.floor(liveEdge - video.currentTime));
+        setBehindLiveSec((prev) => (prev === diff ? prev : diff));
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [kind, isPlutoDvr]);
+  }, [kind, isPlutoDvr, paused]);
 
   // HLS textTracks listener for ES/DE subtitles & Lernfeld
   useEffect(() => {
@@ -1153,21 +1241,8 @@ export default function SmartPlayer({
         )}
 
         <div className="kfPlayerStage">
-          {isPlutoDvr && !isMini && hlsStatus !== 'error' && (
-            <button
-              type="button"
-              className={'kfPlutoLivePill' + (behindLiveSec > 15 ? ' kfPlutoLivePill--behind' : '')}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleBackToLive();
-              }}
-              title="Zum aktuellen Live-Punkt springen"
-              aria-label="Zum aktuellen Live-Punkt springen"
-            >
-              {behindLiveSec > 15
-                ? '-' + Math.floor(behindLiveSec / 60) + ':' + String(Math.floor(behindLiveSec % 60)).padStart(2, '0') + ' · Live'
-                : '● LIVE'}
-            </button>
+          {isPlutoDvr && !isMini && !paused && hlsStatus !== 'error' && (
+            <PlutoLivePill videoRef={videoRef} onJump={handleBackToLive} />
           )}
           {subLang !== 'off' && !isMini && (
             (kind === 'youtube' && currentCue) || (kind === 'hls' && (cinemaActive || lernfeldOpen) && hlsCueText)

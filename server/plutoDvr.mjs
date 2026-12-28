@@ -1,4 +1,4 @@
-const MAX_BUFFER_SEC = 10 * 60;
+const MAX_BUFFER_SEC = 6 * 60;
 const MAX_AGE_MS = 11 * 60 * 1000;
 
 export function decodePlutoPath(url) {
@@ -208,8 +208,13 @@ export function ingestPlutoPlaylist(buffer, parsed, { session = '', now = Date.n
     const disc = Boolean(seg.discontinuity || buffer.pendingDiscontinuity
       || (previous && previous.map !== seg.map));
     buffer.pendingDiscontinuity = false;
+    let timelinePdt = seg.pdt;
+    if (previous && !disc && previous.timelinePdt != null) {
+      timelinePdt = previous.timelinePdt + previous.duration * 1000;
+    }
     buffer.segments.push({
       url: seg.url,
+      timelinePdt,
       extinf: seg.extinf,
       duration: seg.duration,
       key: seg.key,
@@ -257,22 +262,34 @@ export function trimPlutoBuffer(buffer, now = Date.now()) {
   }
 }
 
-export function renderPlutoBuffer(buffer) {
+export function renderPlutoBuffer(buffer, { wall = false } = {}) {
+  let segments = buffer.segments;
+  let mediaSequence = buffer.mediaSequence;
+  let discontinuitySequence = buffer.discontinuitySequence;
+  if (wall && segments.length > 6) {
+    // Preview tiles only need a short window close to the live edge.
+    let first = segments.length - 6;
+    mediaSequence += first;
+    discontinuitySequence += segments.slice(1, first + 1).filter((s) => s.discontinuity).length;
+    segments = segments.slice(first);
+  }
   const out = [
     '#EXTM3U',
     '#EXT-X-VERSION:' + buffer.version,
     '#EXT-X-TARGETDURATION:' + Math.ceil(buffer.target),
-    '#EXT-X-DISCONTINUITY-SEQUENCE:' + buffer.discontinuitySequence,
-    '#EXT-X-MEDIA-SEQUENCE:' + buffer.mediaSequence,
+    '#EXT-X-DISCONTINUITY-SEQUENCE:' + discontinuitySequence,
+    '#EXT-X-MEDIA-SEQUENCE:' + mediaSequence,
   ];
-  const total = buffer.segments.reduce((sum, s) => sum + s.duration, 0);
-  if (total >= 60) {
+  const total = segments.reduce((sum, s) => sum + s.duration, 0);
+  if (wall) {
+    if (total >= 20) out.push('#EXT-X-START:TIME-OFFSET=-15,PRECISE=NO');
+  } else if (total >= 60) {
     const offset = Math.round(Math.max(5, total * 0.15));
     out.push('#EXT-X-START:TIME-OFFSET=-' + offset + ',PRECISE=YES');
   }
   let lastKey;
   let lastMap;
-  buffer.segments.forEach((seg, i) => {
+  segments.forEach((seg, i) => {
     if (i > 0 && seg.discontinuity) out.push('#EXT-X-DISCONTINUITY');
     if (seg.key !== lastKey) {
       if (seg.key) out.push(seg.key);
@@ -281,7 +298,14 @@ export function renderPlutoBuffer(buffer) {
     }
     if (seg.map && seg.map !== lastMap) out.push(seg.map);
     lastMap = seg.map;
-    if (seg.pdt !== null) out.push('#EXT-X-PROGRAM-DATE-TIME:' + new Date(seg.pdt).toISOString());
+    // Pluto timestamps can jitter between polls. Give the player one stable
+    // anchor at the beginning and after each discontinuity.
+    if (i === 0 || seg.discontinuity) {
+      const pdt = seg.timelinePdt != null ? seg.timelinePdt : seg.pdt;
+      if (pdt !== null && pdt !== undefined) {
+        out.push('#EXT-X-PROGRAM-DATE-TIME:' + new Date(pdt).toISOString());
+      }
+    }
     out.push(...seg.extra);
     out.push(seg.extinf);
     out.push(seg.url);

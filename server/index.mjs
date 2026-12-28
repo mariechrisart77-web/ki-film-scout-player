@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -946,17 +947,35 @@ app.get('/api/live-tv/radio', (_req, res) => {
 });
 
 
+const compressedPlaylists = new Map();
+
+function sendPlutoPlaylist(req, res, body) {
+  res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Vary', 'Accept-Encoding');
+  const acceptsGzip = /(?:^|,)\s*gzip\s*(?:,|$)/i.test(String(req.headers['accept-encoding'] || ''));
+  if (!acceptsGzip || Buffer.byteLength(body) < 1024) return res.send(body);
+  let compressed = compressedPlaylists.get(body);
+  if (!compressed) {
+    compressed = zlib.gzipSync(body, { level: 3 });
+    compressedPlaylists.set(body, compressed);
+    while (compressedPlaylists.size > 80) {
+      compressedPlaylists.delete(compressedPlaylists.keys().next().value);
+    }
+  }
+  res.setHeader('Content-Encoding', 'gzip');
+  return res.send(compressed);
+}
+
 app.get('/api/live-tv/pluto/:region/:channelId/master.m3u8', async (req, res) => {
   try {
     const { region, channelId } = req.params;
-    const result = await fetchPlutoMasterPlaylist(region, channelId);
+    const result = await fetchPlutoMasterPlaylist(region, channelId, { wall: req.query.wall === '1' });
     if (!result.ok) {
       return res.status(result.status || 502).type('text/plain').send(result.error || 'Pluto stream error');
     }
-    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'no-store');
-    return res.send(result.body);
+    return sendPlutoPlaylist(req, res, result.body);
   } catch (err) {
     console.error('Failed to proxy Pluto master playlist:', err);
     return res.status(502).type('text/plain').send('Pluto proxy error');
@@ -966,14 +985,11 @@ app.get('/api/live-tv/pluto/:region/:channelId/master.m3u8', async (req, res) =>
 app.get('/api/live-tv/pluto-playlist', async (req, res) => {
   try {
     const u = typeof req.query.u === 'string' ? req.query.u : '';
-    const result = await fetchPlutoVariantPlaylist(u, typeof req.query.r === 'string' ? req.query.r : '');
+    const result = await fetchPlutoVariantPlaylist(u, typeof req.query.r === 'string' ? req.query.r : '', { wall: req.query.wall === '1' });
     if (!result.ok) {
       return res.status(result.status || 502).type('text/plain').send(result.error || 'Pluto variant error');
     }
-    res.setHeader('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Cache-Control', 'no-store');
-    return res.send(result.body);
+    return sendPlutoPlaylist(req, res, result.body);
   } catch (err) {
     console.error('Failed to proxy Pluto variant playlist:', err);
     return res.status(502).type('text/plain').send('Pluto variant proxy error');

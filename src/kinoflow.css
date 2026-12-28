@@ -4056,3 +4056,25 @@ body.kfCinemaOn :has(.kfPlayerWrap--cinema) {
   object-fit: contain;
   opacity: 0.8;
 }
+
+/* v20: reduce compositing and repaint work while scrolling preview walls */
+.kfWallOverlay:has(.kfWallSheet--scroll) {
+  background: rgba(6, 9, 18, 0.96);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.kfWallGrid--scroll {
+  will-change: transform;
+  -webkit-overflow-scrolling: touch;
+  contain: layout style;
+}
+.kfWallGrid--scroll > .kfWallTile {
+  contain: layout style paint;
+}
+.kfWallGrid--scroll .kfWallTile__video {
+  background: transparent;
+}
+.kfPlutoLivePill {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}

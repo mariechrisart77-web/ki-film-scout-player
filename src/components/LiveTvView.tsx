@@ -1327,6 +1327,7 @@ export default function LiveTvView({
               forceInlineSignal={forceInlineSignal}
             />
           ) : nowPlaying?.kind === 'episode' ? (
+            wallOpen ? null : (
             <SmartPlayer
               key={nowPlaying.episode.id}
               kind="youtube"
@@ -1350,6 +1351,7 @@ export default function LiveTvView({
               onProgress={onSaveProgress}
               onRestart={onClearProgress}
             />
+            )
           ) : (
             <div className="remoteStage__placeholder">
               {channelsLoading ? '⏳ Live-TV wird gestartet…' : '📺 Tippe unten auf einen Sender'}
@@ -1461,7 +1463,7 @@ export default function LiveTvView({
       )}
 
       {/* 2b. PORTRAIT LIVE-VORSCHAU (FLOATING POP-UP) */}
-      {previewChannel && (
+      {previewChannel && !wallOpen && (
         <LivePreviewCard
           channel={previewChannel}
           onSwitch={() => {

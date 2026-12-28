@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import type { LiveChannel } from '../model/liveTv';
+import useWallPreviews from './useWallPreviews';
 
 interface LiveWallOverlayProps {
   channels: LiveChannel[];
@@ -15,44 +16,23 @@ interface LiveWallOverlayProps {
 
 interface LiveWallTileProps {
   channel: LiveChannel;
-  staggerDelayMs: number;
   isCurrent: boolean;
   isFavorite: boolean;
-  root: HTMLDivElement | null;
-  onSelect: () => void;
+  visible: boolean;
+  onSelect: (channel: LiveChannel) => void;
 }
 
-function LiveWallTile({
+const LiveWallTile = memo(function LiveWallTile({
   channel,
-  staggerDelayMs,
   isCurrent,
   isFavorite,
-  root,
+  visible,
   onSelect,
 }: LiveWallTileProps) {
   const tileRef = useRef<HTMLButtonElement | null>(null);
-  const [visible, setVisible] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'playing' | 'error'>('loading');
-  useEffect(() => {
-    const el = tileRef.current;
-    if (!el || !root) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[entries.length - 1];
-        if (entry) setVisible(entry.isIntersecting);
-      },
-      { root, rootMargin: '150px 0px', threshold: 0 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [root]);
-
   useEffect(() => {
     const video = videoRef.current;
     if (!visible || !video || !channel.streamUrl) return;
@@ -107,6 +87,9 @@ function LiveWallTile({
         }
       }, 11000);
 
+      const streamUrl = channel.streamUrl.startsWith('/api/live-tv/pluto/')
+        ? channel.streamUrl + (channel.streamUrl.includes('?') ? '&' : '?') + 'wall=1'
+        : channel.streamUrl;
       const isAppleSafari =
         typeof navigator !== 'undefined' &&
         (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
@@ -116,14 +99,16 @@ function LiveWallTile({
         (video.canPlayType('application/vnd.apple.mpegurl') !== '' ||
           video.canPlayType('application/x-mpegURL') !== '');
       if (canNativeHls) {
-        video.src = channel.streamUrl;
+        video.src = streamUrl;
         video.load();
         video.play().catch(() => {});
       } else if (Hls.isSupported()) {
         hls = new Hls({
           enableWorker: true,
-          lowLatencyMode: true,
+          lowLatencyMode: false,
           startLevel: 0,
+          capLevelToPlayerSize: true,
+          backBufferLength: 0,
           maxBufferLength: 6,
           maxMaxBufferLength: 10,
           manifestLoadingTimeOut: 8000,
@@ -131,10 +116,12 @@ function LiveWallTile({
           fragLoadingTimeOut: 10000,
         });
         hls.autoLevelCapping = 0;
-        hls.loadSource(channel.streamUrl);
+        hls.loadSource(streamUrl);
         hls.attachMedia(video);
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
-          if (!cancelled) {
+          if (!cancelled && hls) {
+            hls.autoLevelCapping = 0;
+            hls.currentLevel = 0;
             video.play().catch(() => {});
           }
         });
@@ -148,15 +135,10 @@ function LiveWallTile({
       }
     };
 
-    const staggerTimer =
-      staggerDelayMs > 0 ? window.setTimeout(startStream, staggerDelayMs) : null;
-    if (staggerTimer === null) {
-      startStream();
-    }
+    startStream();
 
     return () => {
       cancelled = true;
-      if (staggerTimer !== null) window.clearTimeout(staggerTimer);
       clearErrTimeout();
       video.removeEventListener('loadedmetadata', onLoadedMetadata);
       video.removeEventListener('playing', onPlaying);
@@ -178,16 +160,17 @@ function LiveWallTile({
         // ignore
       }
     };
-  }, [channel.id, channel.streamUrl, staggerDelayMs, visible]);
+  }, [channel.id, channel.streamUrl, visible]);
 
   const flag = channel.country === 'ES' ? '🇪🇸' : channel.country === 'DE' ? '🇩🇪' : '📁';
 
   return (
     <button
       ref={tileRef}
+      data-wall-id={channel.id}
       type="button"
       className={`kfWallTile ${isCurrent ? 'kfWallTile--current' : ''}`}
-      onClick={onSelect}
+      onClick={() => onSelect(channel)}
       aria-label={`Zu ${channel.name} wechseln`}
     >
       <div className="kfWallTile__placeholder" aria-hidden="true">
@@ -230,7 +213,7 @@ function LiveWallTile({
       </div>
     </button>
   );
-}
+});
 
 export default function LiveWallOverlay({
   channels,
@@ -263,6 +246,13 @@ export default function LiveWallOverlay({
     }
     return out;
   }, [favoriteChannels, channels, prioritizeFiltered]);
+
+  const itemsKey = useMemo(() => JSON.stringify(orderedPool.map((ch) => ch.id)), [orderedPool]);
+  const activePreviews = useWallPreviews(gridRoot, itemsKey);
+  const selectChannel = (ch: LiveChannel) => {
+    onSelectChannel(ch);
+    onClose();
+  };
 
   const subtitle = orderedPool.length + ' Sender · stumm · zum Scrollen wischen';
 
@@ -301,18 +291,14 @@ export default function LiveWallOverlay({
         </header>
 
         <div className="kfWallGrid kfWallGrid--scroll" ref={setGridRoot}>
-          {orderedPool.map((ch, idx) => (
+          {orderedPool.map((ch) => (
             <LiveWallTile
               key={ch.id}
               channel={ch}
-              staggerDelayMs={(idx % 4) * 85}
-              root={gridRoot}
+              visible={activePreviews.has(ch.id)}
               isCurrent={ch.id === currentChannelId}
               isFavorite={favIdSet.has(ch.id)}
-              onSelect={() => {
-                onSelectChannel(ch);
-                onClose();
-              }}
+              onSelect={selectChannel}
             />
           ))}
         </div>
