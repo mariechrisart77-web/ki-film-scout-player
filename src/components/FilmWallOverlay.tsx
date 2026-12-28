@@ -19,7 +19,6 @@ export default function FilmWallOverlay({
   onClose,
 }: FilmWallOverlayProps) {
   const [filter, setFilter] = useState<FilmWallFilter>(initialFilter);
-  const [page, setPage] = useState(0);
 
   const counts = useMemo(
     () => ({
@@ -46,15 +45,10 @@ export default function FilmWallOverlay({
     return films;
   }, [films, filter]);
 
-  const pageSize = 12;
-  const totalPages = Math.max(1, Math.ceil(filteredPool.length / pageSize));
-  const safePage = page % totalPages;
-  const startIdx = safePage * pageSize;
-  const visibleFilms = filteredPool.slice(startIdx, startIdx + pageSize);
+  const visibleFilms = filteredPool;
 
   const handleSetFilter = (next: FilmWallFilter) => {
     setFilter(next);
-    setPage(0);
   };
 
   useEffect(() => {
@@ -68,37 +62,28 @@ export default function FilmWallOverlay({
   const subtitle =
     filteredPool.length === 0
       ? 'Keine Titel in dieser Auswahl'
-      : `Titel ${startIdx + 1}–${startIdx + visibleFilms.length} von ${filteredPool.length}`;
+      : filteredPool.length + ' Titel';
 
   const overlay = (
     <div
       className="kfWallOverlay"
       role="dialog"
       aria-modal="true"
-      aria-label="12er-Film-Wall"
+      aria-label="Film-Kacheln"
       onClick={onClose}
     >
-      <div className="kfWallSheet" onClick={(e) => e.stopPropagation()}>
+      <div className="kfWallSheet kfWallSheet--scroll" onClick={(e) => e.stopPropagation()}>
         <header className="kfWallHeader">
           <div className="kfWallHeader__titleWrap">
-            <h2 className="kfWallHeader__title">🎬 12er-Film-Wall</h2>
+            <h2 className="kfWallHeader__title">🎬 Film-Kacheln</h2>
             <span className="kfWallHeader__sub">{subtitle}</span>
           </div>
           <div className="kfWallHeader__actions">
-            {totalPages > 1 && (
-              <button
-                type="button"
-                className="kfWallBtn kfWallBtn--next"
-                onClick={() => setPage((p) => (p + 1) % totalPages)}
-              >
-                ↻ Andere 12
-              </button>
-            )}
             <button
               type="button"
               className="kfWallBtn kfWallBtn--close"
               onClick={onClose}
-              aria-label="12er-Film-Wall schließen"
+              aria-label="Film-Kacheln schließen"
             >
               ✕ Schließen
             </button>
@@ -143,7 +128,7 @@ export default function FilmWallOverlay({
         {visibleFilms.length === 0 ? (
           <div className="kfWallEmpty">Keine Filme für diesen Filter gefunden.</div>
         ) : (
-          <div className="kfWallGrid">
+          <div className="kfWallGrid kfWallGrid--scroll" key={filter}>
             {visibleFilms.map((film) => {
               const langBadge =
                 film.audioTracks.length > 0
@@ -181,7 +166,7 @@ export default function FilmWallOverlay({
         )}
 
         <footer className="kfWallFooter">
-          12 Titel im Überblick · Tipp auf Kachel = sofort starten
+          Alle Titel im Überblick · Tipp auf Kachel = sofort starten
         </footer>
       </div>
     </div>

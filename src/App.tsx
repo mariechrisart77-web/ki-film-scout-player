@@ -841,10 +841,10 @@ export default function App() {
                     setFilmWallOpen(true);
                   }
                 }}
-                aria-label={activeTab === 'live-tv' ? '12er-Live-Wall öffnen' : '12er-Film-Wall öffnen'}
-                title={activeTab === 'live-tv' ? '12 Live-Sender als Kachel-Wall' : '12 Filme als Kachel-Wall'}
+                aria-label={activeTab === 'live-tv' ? 'Live-Kacheln öffnen' : 'Film-Kacheln öffnen'}
+                title={activeTab === 'live-tv' ? 'Live-Sender als Kachel-Wall' : 'Filme als Kachel-Wall'}
               >
-                ▦ 12er
+                ▦ Kacheln
               </button>
             )}
             {activeTab === 'films' && (

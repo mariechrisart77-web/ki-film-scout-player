@@ -726,7 +726,7 @@ export default function SmartPlayer({
     } else if (Hls.isSupported()) {
       hls = new Hls({
         enableWorker: true,
-        lowLatencyMode: true,
+        lowLatencyMode: !channel.streamUrl.startsWith('/api/live-tv/pluto/'),
         startLevel: 0,
         backBufferLength: 60,
         maxBufferLength: 10,
@@ -772,6 +772,75 @@ export default function SmartPlayer({
     };
   }, [kind, channel?.streamUrl, startupTimeoutMs, isMini]);
 
+  // Pluto DVR: start once at 85% of the available window.
+  const plutoDvrDoneRef = useRef<string | null>(null);
+  const isPlutoDvr = kind === 'hls' && Boolean(channel?.streamUrl?.startsWith('/api/live-tv/pluto/'));
+  useEffect(() => {
+    plutoDvrDoneRef.current = null;
+    if (!isPlutoDvr || !channel?.streamUrl) return;
+    const video = videoRef.current;
+    if (!video) return;
+    const loadKey = channel.streamUrl;
+    const startedAt = Date.now();
+    let loaded = false;
+
+    const finish = () => {
+      plutoDvrDoneRef.current = loadKey;
+      cleanup();
+    };
+    const attempt = () => {
+      if (plutoDvrDoneRef.current === loadKey) {
+        cleanup();
+        return;
+      }
+      if (!loaded || video.readyState < 1 || video.seekable.length === 0) return;
+      const start = video.seekable.start(0);
+      const end = video.seekable.end(video.seekable.length - 1);
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return;
+      if (end - start < 45) {
+        if (Date.now() - startedAt > 8000) finish();
+        return;
+      }
+      const target = start + (end - start) * 0.85;
+      finish();
+      if (Math.abs(video.currentTime - target) > 3) {
+        try {
+          video.currentTime = target;
+        } catch {
+          // Keep the browser's default position.
+        }
+      }
+    };
+    const onLoaded = () => {
+      loaded = true;
+      attempt();
+    };
+    // Native controls: treat a seek after the user interacted with the video as manual.
+    let userInteracted = false;
+    const onUserInteraction = () => {
+      userInteracted = true;
+    };
+    const onSeeking = () => {
+      if (userInteracted) finish();
+    };
+    const events = ['durationchange', 'progress', 'canplay', 'playing', 'timeupdate'];
+    const timer = window.setInterval(attempt, 500);
+    function cleanup() {
+      window.clearInterval(timer);
+      for (const ev of events) video?.removeEventListener(ev, attempt);
+      video?.removeEventListener('loadedmetadata', onLoaded);
+      video?.removeEventListener('pointerdown', onUserInteraction);
+      video?.removeEventListener('keydown', onUserInteraction);
+      video?.removeEventListener('seeking', onSeeking);
+    }
+    for (const ev of events) video.addEventListener(ev, attempt);
+    video.addEventListener('loadedmetadata', onLoaded);
+    video.addEventListener('pointerdown', onUserInteraction);
+    video.addEventListener('keydown', onUserInteraction);
+    video.addEventListener('seeking', onSeeking);
+    return cleanup;
+  }, [isPlutoDvr, channel?.streamUrl]);
+
   // Pause/resume main HLS video when overlay (e.g. 8er-Live-Wall) is open
   useEffect(() => {
     if (kind !== 'hls') return;
@@ -796,7 +865,9 @@ export default function SmartPlayer({
       if (!video) return;
       const hls = hlsRef.current;
       let liveEdge: number | null = null;
-      if (hls && typeof hls.liveSyncPosition === 'number' && Number.isFinite(hls.liveSyncPosition)) {
+      if (isPlutoDvr && video.seekable.length > 0) {
+        liveEdge = video.seekable.end(video.seekable.length - 1);
+      } else if (hls && typeof hls.liveSyncPosition === 'number' && Number.isFinite(hls.liveSyncPosition)) {
         liveEdge = hls.liveSyncPosition;
       } else if (video.seekable && video.seekable.length > 0) {
         liveEdge = video.seekable.end(video.seekable.length - 1);
@@ -807,7 +878,7 @@ export default function SmartPlayer({
       }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [kind]);
+  }, [kind, isPlutoDvr]);
 
   // HLS textTracks listener for ES/DE subtitles & Lernfeld
   useEffect(() => {
@@ -954,10 +1025,18 @@ export default function SmartPlayer({
   const handleBackToLive = () => {
     const v = videoRef.current;
     if (!v) return;
+    if (isPlutoDvr && channel?.streamUrl) plutoDvrDoneRef.current = channel.streamUrl;
     v.playbackRate = 1;
     setPlaybackRate(1);
     const hls = hlsRef.current;
-    if (hls && typeof hls.liveSyncPosition === 'number' && Number.isFinite(hls.liveSyncPosition)) {
+    if (isPlutoDvr && v.seekable.length > 0) {
+      const start = v.seekable.start(0);
+      const end = v.seekable.end(v.seekable.length - 1);
+      const target = Math.max(start, end - 5);
+      if (target > v.currentTime || end - v.currentTime > 15) {
+        v.currentTime = target;
+      }
+    } else if (hls && typeof hls.liveSyncPosition === 'number' && Number.isFinite(hls.liveSyncPosition)) {
       v.currentTime = hls.liveSyncPosition;
     } else if (v.seekable && v.seekable.length > 0) {
       v.currentTime = Math.max(0, v.seekable.end(v.seekable.length - 1) - 1);
@@ -1074,6 +1153,22 @@ export default function SmartPlayer({
         )}
 
         <div className="kfPlayerStage">
+          {isPlutoDvr && !isMini && hlsStatus !== 'error' && (
+            <button
+              type="button"
+              className={'kfPlutoLivePill' + (behindLiveSec > 15 ? ' kfPlutoLivePill--behind' : '')}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleBackToLive();
+              }}
+              title="Zum aktuellen Live-Punkt springen"
+              aria-label="Zum aktuellen Live-Punkt springen"
+            >
+              {behindLiveSec > 15
+                ? '-' + Math.floor(behindLiveSec / 60) + ':' + String(Math.floor(behindLiveSec % 60)).padStart(2, '0') + ' · Live'
+                : '● LIVE'}
+            </button>
+          )}
           {subLang !== 'off' && !isMini && (
             (kind === 'youtube' && currentCue) || (kind === 'hls' && (cinemaActive || lernfeldOpen) && hlsCueText)
           ) && (

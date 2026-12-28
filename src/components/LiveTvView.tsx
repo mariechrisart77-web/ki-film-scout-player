@@ -117,7 +117,10 @@ function loadCachedChannels(): LiveChannel[] {
     const raw = localStorage.getItem(CACHED_CHANNELS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((ch: LiveChannel) =>
+      ch.country !== 'DE' || ['de-prosieben', 'de-rtl', 'de-sat1', 'de-vox'].includes(ch.id)
+    );
   } catch {
     return [];
   }
@@ -435,7 +438,7 @@ export default function LiveTvView({
       if (!hadCache) setChannelsLoading(true);
       setChannelsError(null);
       try {
-        const res = await fetch('/api/live-tv/channels');
+        const res = await fetch('/api/live-tv/channels', { cache: 'no-cache' });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as LiveChannelsResponse;
         if (!cancelled) {
@@ -732,18 +735,8 @@ export default function LiveTvView({
 
   const isWallFiltered = countryFilter === 'ADULT' || categoryFilter !== 'ALL';
 
-  // Pool for 8er-Live-Wall: when 🔞 18+ or a specific category is active, show those exact filtered channels;
-  // otherwise prefer active non-failed channels, fallback to all non-failed.
-  const wallChannelPool = useMemo(() => {
-    const failedSet = new Set(failedChannelIds);
-    const activeAlive = filteredChannels.filter((c) => !failedSet.has(c.id));
-    if (isWallFiltered) {
-      return activeAlive.length > 0 ? activeAlive : filteredChannels;
-    }
-    if (activeAlive.length >= 6) return activeAlive;
-    const allAlive = allChannels.filter((c) => !failedSet.has(c.id));
-    return allAlive.length > 0 ? allAlive : allChannels;
-  }, [filteredChannels, allChannels, failedChannelIds, isWallFiltered]);
+  // Show every channel matching the current filters in the scrollable wall.
+  const wallChannelPool = filteredChannels;
 
   // Channel list used for ◀ Zurück / ▶ Nächster remote stepping
   const remoteChannelPool = useMemo(() => {
@@ -1457,9 +1450,9 @@ export default function LiveTvView({
           prioritizeFiltered={isWallFiltered}
           titleOverride={
             countryFilter === 'ADULT'
-              ? '🔞 12er-Wall (18+ Test)'
+              ? '🔞 Kacheln (18+ Test)'
               : categoryFilter !== 'ALL'
-              ? `▦ 12er-Wall · ${categoryFilter}`
+              ? `▦ Kacheln · ${categoryFilter}`
               : undefined
           }
           onSelectChannel={(ch) => handleSelectChannel(ch, false)}

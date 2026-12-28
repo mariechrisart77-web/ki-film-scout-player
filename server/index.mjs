@@ -16,6 +16,7 @@ import {
   fetchExternalM3u,
   fetchPlutoMasterPlaylist,
   fetchPlutoVariantPlaylist,
+  startPlutoDvr,
 } from './liveTv.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -965,7 +966,7 @@ app.get('/api/live-tv/pluto/:region/:channelId/master.m3u8', async (req, res) =>
 app.get('/api/live-tv/pluto-playlist', async (req, res) => {
   try {
     const u = typeof req.query.u === 'string' ? req.query.u : '';
-    const result = await fetchPlutoVariantPlaylist(u);
+    const result = await fetchPlutoVariantPlaylist(u, typeof req.query.r === 'string' ? req.query.r : '');
     if (!result.ok) {
       return res.status(result.status || 502).type('text/plain').send(result.error || 'Pluto variant error');
     }
@@ -982,7 +983,7 @@ app.get('/api/live-tv/pluto-playlist', async (req, res) => {
 app.get('/api/live-tv/channels', async (_req, res) => {
   try {
     const data = await getLiveTvChannels();
-    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.setHeader('Cache-Control', 'no-cache');
     res.json(data);
   } catch (err) {
     console.error('Failed to load Live-TV channels:', err);
@@ -1307,4 +1308,5 @@ app.get('*', (_req, res) => {
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, '0.0.0.0', () => {
   console.log(`KinoFlow running on http://0.0.0.0:${port}`);
+  startPlutoDvr();
 });

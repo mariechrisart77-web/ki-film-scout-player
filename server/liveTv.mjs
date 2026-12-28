@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import net from 'node:net';
+import { createPlutoBuffer, ingestPlutoPlaylist, parsePlutoPlaylist, renderPlutoBuffer } from './plutoDvr.mjs';
 
 export const DEFAULT_PROGRAM_ALERTS = [
   { id: 'dmax-091-alerta-policia', keyword: '091: Alerta Policía', channel: 'DMAX España', enabled: true },
@@ -416,37 +417,6 @@ const ES_EXCLUDE_PATTERNS = [
   /catalunya\s*r[aà]dio|rac\s*1/i,
 ];
 
-const DE_EXCLUDE_PATTERNS = [
-  /^schlager\s*deluxe$/i, // 404 Not Found on 3qsdn.com (audited 2026-12-21)
-];
-
-const DE_PRIORITY_NAMES = [
-  /^das\s*erste|^ard$/i,
-  /^zdf$/i,
-  /^zdf\s*neo/i,
-  /^zdf\s*info/i,
-  /^arte$/i,
-  /^3sat$/i,
-  /^phoenix$/i,
-  /^tagesschau/i,
-  /^welt$/i,
-  /^one$/i,
-  /^kika$/i,
-  /^br\s*fernsehen|^br\b/i,
-  /^wdr\b/i,
-  /^ndr\b/i,
-  /^swr\b/i,
-  /^mdr\b/i,
-  /^hr\b/i,
-  /^rbb\b/i,
-  /^sr\s*fernsehen/i,
-  /^radio\s*bremen/i,
-  /^ard[-\s]alpha/i,
-  /^euronews/i,
-  /^dw\b|^deutsche\s*welle/i,
-  /^deluxe\s*music$/i,
-];
-
 function scoreName(name, regexList) {
   for (let i = 0; i < regexList.length; i++) {
     if (regexList[i].test(name)) return 100 - i;
@@ -518,67 +488,6 @@ function classifySpanishChannel(name, ambitName) {
     category: 'Regional',
     description: ambitName ? `Spanisches Regionalprogramm (${ambitName})` : 'Spanischer Free-TV-Sender',
   };
-}
-
-function cleanGermanChannelName(rawName) {
-  let name = String(rawName || '')
-    .replace(/[\u24B6-\u24E9\u2460-\u2473]/g, '') // strip Ⓖ Ⓨ Ⓡ etc.
-    .replace(/\s*\((geo|hd|sd|1080p|720p)\)\s*/gi, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  // Normalize regional variants to clean single display names
-  if (/^br\s+(nord|s[uü]d)/i.test(name)) return 'BR Fernsehen';
-  if (/^mdr\s+(sachsen|th[uü]ringen)/i.test(name)) return 'MDR Fernsehen';
-  if (/^ndr\s+(hamburg|niedersachsen|schleswig|mecklenburg)/i.test(name)) return 'NDR Fernsehen';
-  if (/^rbb\s+(berlin|brandenburg)/i.test(name)) return 'rbb Fernsehen';
-  if (/^swr\s+(baden|rheinland|bw|rp)/i.test(name)) return 'SWR Fernsehen';
-  if (/^wdr\b/i.test(name)) return 'WDR Fernsehen';
-  if (/^hr$/i.test(name)) return 'hr-fernsehen';
-  return name;
-}
-
-function classifyGermanChannel(name) {
-  const n = name.toLowerCase();
-  if (/^das\s*erste|^ard$/i.test(n)) {
-    return { category: 'Vollprogramm', description: 'Deutsches Hauptprogramm: Tatort, Filme, Shows & Tagesschau' };
-  }
-  if (/^zdf$/i.test(n)) {
-    return { category: 'Vollprogramm', description: 'Deutsches Vollprogramm: Krimis, Filme, Dokus & heute' };
-  }
-  if (/^zdf\s*neo/i.test(n)) {
-    return { category: 'Kino & Serien', description: 'Krimis, Serien, Spielfilme & Comedy (ZDF)' };
-  }
-  if (/^one$/i.test(n)) {
-    return { category: 'Kino & Serien', description: 'Serien, Spielfilme & internationale Highlights (ARD)' };
-  }
-  if (/^zdf\s*info/i.test(n)) {
-    return { category: 'Doku & Wissen', description: 'Dokus zu Geschichte, Crime, Gesellschaft & Wissenschaft' };
-  }
-  if (/^arte$/i.test(n)) {
-    return { category: 'Doku & Wissen', description: 'Hochwertige Dokus, Arthouse-Kino & europäische Serien' };
-  }
-  if (/^3sat$/i.test(n)) {
-    return { category: 'Doku & Wissen', description: 'Kultur, Wissenschaft, Dokus & anspruchsvolle Spielfilme' };
-  }
-  if (/^phoenix$/i.test(n)) {
-    return { category: 'Doku & Wissen', description: 'Dokus, Reportagen, Politik & Live-Debatten' };
-  }
-  if (/^ard[-\s]alpha/i.test(n)) {
-    return { category: 'Doku & Wissen', description: 'Wissen, Bildung, Wissenschaft & Natur-Dokus' };
-  }
-  if (/tagesschau|welt\b|euronews|n-tv|dw\b|deutsche\s*welle/i.test(n)) {
-    return { category: 'Nachrichten', description: 'Deutsche Nachrichten, Eilmeldungen & Reportagen' };
-  }
-  if (/deluxe|schlager|music|musik|mtv/i.test(n)) {
-    return { category: 'Musik & Kultur', description: 'Musikvideos & Musik-Shows rund um die Uhr' };
-  }
-  if (/^kika$/i.test(n)) {
-    return { category: 'Vollprogramm', description: 'Kinder- & Familienprogramm von ARD und ZDF' };
-  }
-  if (/^(br|wdr|ndr|swr|mdr|hr|rbb|sr|radio\s*bremen)/i.test(n)) {
-    return { category: 'Regional', description: 'Deutsches Drittes Programm: Dokus, Krimis & Regionales' };
-  }
-  return { category: 'Vollprogramm', description: 'Deutscher Free-TV-Livestream' };
 }
 
 function parseM3uPlaylist(text, country) {
@@ -779,12 +688,12 @@ export async function resolvePlutoMasterUrl(region, channelId, { force = false }
   return `${session.stitcher}/v2/stitch/hls/channel/${channelId}/master.m3u8?${qs}`;
 }
 
-function encodePlutoProxyUrl(absUrl) {
+function encodePlutoProxyUrl(absUrl, region = '') {
   const b64 = Buffer.from(absUrl, 'utf8').toString('base64url');
-  return `/api/live-tv/pluto-playlist?u=${b64}`;
+  return `/api/live-tv/pluto-playlist?u=${b64}${region ? '&r=' + region : ''}`;
 }
 
-function rewritePlutoM3u8(body, baseUrl, mode) {
+function rewritePlutoM3u8(body, baseUrl, mode, region = '') {
   const lines = String(body || '').split(/\r?\n/);
   const out = lines.map((line) => {
     const trimmed = line.trim();
@@ -797,7 +706,7 @@ function rewritePlutoM3u8(body, baseUrl, mode) {
           if (mode === 'master') {
             const u = new URL(abs);
             if (isAllowedPlutoHost(u.hostname)) {
-              return `URI="${encodePlutoProxyUrl(abs)}"`;
+              return `URI="${encodePlutoProxyUrl(abs, region)}"`;
             }
           }
           return `URI="${abs}"`;
@@ -811,7 +720,7 @@ function rewritePlutoM3u8(body, baseUrl, mode) {
       if (mode === 'master') {
         const u = new URL(abs);
         if (isAllowedPlutoHost(u.hostname)) {
-          return encodePlutoProxyUrl(abs);
+          return encodePlutoProxyUrl(abs, region);
         }
       }
       return abs;
@@ -848,24 +757,257 @@ export async function fetchPlutoMasterPlaylist(region, channelId) {
     return { ok: false, status: resp.status, error: `Pluto master HTTP ${resp.status}` };
   }
   const text = await resp.text();
-  return { ok: true, status: 200, body: rewritePlutoM3u8(text, targetUrl, 'master') };
+  const norm = normalizePlutoRegion(region);
+  const id = channelId.toLowerCase();
+  registerPlutoDvrMaster(text, targetUrl, norm, id, isPinnedPluto(norm, id));
+  return { ok: true, status: 200, body: rewritePlutoM3u8(text, targetUrl, 'master', norm) };
 }
 
-export async function fetchPlutoVariantPlaylist(encodedUrl) {
-  if (!encodedUrl || typeof encodedUrl !== 'string' || encodedUrl.length > 4096) {
-    return { ok: false, status: 400, error: 'Missing playlist parameter' };
-  }
-  let targetUrl;
-  try {
-    targetUrl = Buffer.from(encodedUrl, 'base64url').toString('utf8');
-    const parsed = new URL(targetUrl);
-    if (parsed.protocol !== 'https:' || !isAllowedPlutoHost(parsed.hostname)) {
-      return { ok: false, status: 403, error: 'Disallowed host' };
-    }
-  } catch {
-    return { ok: false, status: 400, error: 'Invalid playlist parameter' };
-  }
 
+// --- Pluto TV rolling DVR (playlist metadata only) ---
+const PLUTO_DVR_POLL_MS = 4500;
+const PLUTO_DVR_IDLE_MS = 15 * 60 * 1000;
+const PLUTO_DVR_PINNED = [
+  { region: 'es', channelId: '5dcb62e63d4d8f0009f36881' },
+  { region: 'es', channelId: '5b4fc274694c027be6ed3eea' },
+];
+const plutoDvrEntries = new Map();
+const plutoDvrRefreshing = new Map();
+let plutoDvrTimer = null;
+
+function plutoVariantInfo(targetUrl, regionHint = '') {
+  const u = new URL(targetUrl);
+  const m = u.pathname.match(/\/hls\/channel\/([0-9a-f]{24})\/([^/]+)\/playlist\.m3u8$/i);
+  if (!m || m[2] === 'subtitle') return null;
+  let region = regionHint;
+  if (!region) {
+    try {
+      const payload = u.searchParams.get('jwt')?.split('.')[1];
+      const jwt = JSON.parse(Buffer.from(payload || '', 'base64url').toString('utf8'));
+      const country = String(jwt.activeRegion || jwt.country || '').toLowerCase();
+      region = country === 'es' || country === 'de' ? country : 'latam';
+    } catch {
+      region = 'es';
+    }
+  }
+  region = normalizePlutoRegion(region);
+  const channelId = m[1].toLowerCase();
+  return {
+    region,
+    channelId,
+    rendition: m[2],
+    key: region + ':' + channelId + ':' + m[2],
+    session: u.searchParams.get('sid') || '',
+  };
+}
+
+function isPinnedPluto(region, channelId) {
+  return PLUTO_DVR_PINNED.some((p) => p.region === region && p.channelId === channelId);
+}
+
+function plutoTokenTime(targetUrl) {
+  try {
+    const payload = new URL(targetUrl).searchParams.get('jwt')?.split('.')[1];
+    return Number(JSON.parse(Buffer.from(payload || '', 'base64url').toString('utf8')).iat) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function getPlutoDvrEntry(targetUrl, regionHint = '', touch = true) {
+  const info = plutoVariantInfo(targetUrl, regionHint);
+  if (!info) return null;
+  let entry = plutoDvrEntries.get(info.key);
+  if (!entry) {
+    if (plutoDvrEntries.size >= 120) {
+      const candidates = [...plutoDvrEntries.values()]
+        .filter((e) => !isPinnedPluto(e.region, e.channelId))
+        .sort((a, b) => a.lastAccess - b.lastAccess);
+      if (!candidates.length) return null;
+      plutoDvrEntries.delete(candidates[0].key);
+    }
+    entry = {
+      ...info,
+      targetUrl,
+      buffer: createPlutoBuffer(),
+      lastAccess: Date.now(),
+      lastPoll: 0,
+      inFlight: null,
+    };
+    plutoDvrEntries.set(info.key, entry);
+  } else if (targetUrl !== entry.targetUrl && plutoTokenTime(targetUrl) > plutoTokenTime(entry.targetUrl)) {
+    entry.targetUrl = targetUrl;
+    entry.session = info.session;
+  }
+  if (touch) {
+    const now = Date.now();
+    // Keep all renditions of a watched channel active together.
+    for (const e of plutoDvrEntries.values()) {
+      if (e.region === entry.region && e.channelId === entry.channelId) e.lastAccess = now;
+    }
+  }
+  ensurePlutoDvrTimer();
+  return entry;
+}
+
+async function refreshPlutoDvrChannel(region, channelId, force = false) {
+  const key = region + ':' + channelId;
+  if (plutoDvrRefreshing.has(key)) return plutoDvrRefreshing.get(key);
+  const task = (async () => {
+    let target = await resolvePlutoMasterUrl(region, channelId, { force });
+    const request = (url) => fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+        Accept: 'application/vnd.apple.mpegurl, application/x-mpegURL, */*',
+      },
+      signal: AbortSignal.timeout(10_000),
+    });
+    let resp = await request(target);
+    if (!force && (resp.status === 401 || resp.status === 403)) {
+      try { await resp.body?.cancel(); } catch {}
+      target = await resolvePlutoMasterUrl(region, channelId, { force: true });
+      resp = await request(target);
+    }
+    if (!resp.ok) {
+      try { await resp.body?.cancel(); } catch {}
+      throw new Error('Pluto master HTTP ' + resp.status);
+    }
+    const text = await resp.text();
+    registerPlutoDvrMaster(text, target, region, channelId, isPinnedPluto(region, channelId), force);
+  })();
+  plutoDvrRefreshing.set(key, task);
+  try {
+    await task;
+  } finally {
+    plutoDvrRefreshing.delete(key);
+  }
+}
+
+function registerPlutoDvrMaster(text, baseUrl, region, channelId, createMissing, force = false) {
+  const lines = String(text || '').split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
+    const next = lines[i + 1]?.trim();
+    if (!next || next.startsWith('#')) continue;
+    try {
+      const abs = new URL(next, baseUrl);
+      if (abs.protocol !== 'https:' || !isAllowedPlutoHost(abs.hostname)) continue;
+      const info = plutoVariantInfo(abs.toString(), region);
+      if (!info || info.channelId !== channelId) continue;
+      if (createMissing || plutoDvrEntries.has(info.key)) {
+        const entry = getPlutoDvrEntry(abs.toString(), region, false);
+        if (entry && force) {
+          entry.targetUrl = abs.toString();
+          entry.session = info.session;
+        }
+      }
+    } catch {
+      // Ignore malformed variants; the original master is still returned.
+    }
+  }
+}
+
+async function pollPlutoDvr(entry, maxAge = 0) {
+  if (entry.inFlight) return entry.inFlight;
+  if (maxAge > 0 && entry.buffer.initialized && Date.now() - entry.lastPoll < maxAge) {
+    return { ok: true, status: 200, body: renderPlutoBuffer(entry.buffer) };
+  }
+  entry.inFlight = (async () => {
+    try {
+      const session = plutoBootCache.get(entry.region + ':' + entry.channelId);
+      if (!session || Date.now() - session.fetchedAt >= PLUTO_BOOT_TTL_MS) {
+        try {
+          await refreshPlutoDvrChannel(entry.region, entry.channelId);
+        } catch {
+          // Continue with the existing URL if refreshing the master fails.
+        }
+      }
+
+      let url = entry.targetUrl;
+      let result = await fetchPlutoVariantRaw(url);
+      if (!result.ok && [401, 403, 404, 410].includes(result.status)) {
+        try {
+          await refreshPlutoDvrChannel(entry.region, entry.channelId, true);
+          url = entry.targetUrl;
+          result = await fetchPlutoVariantRaw(url);
+        } catch {
+          // Fall back to the buffered playlist below.
+        }
+      }
+      entry.lastPoll = Date.now();
+      if (!result.ok) {
+        if (entry.buffer.segments.length && Date.now() - entry.buffer.updatedAt < 60_000) {
+          return { ok: true, status: 200, body: renderPlutoBuffer(entry.buffer) };
+        }
+        return result;
+      }
+
+      const parsed = parsePlutoPlaylist(result.body, url);
+      if (parsed.unsupported || !result.body.includes('#EXTM3U')) {
+        return { ok: true, status: 200, body: rewritePlutoM3u8(result.body, url, 'variant') };
+      }
+      const peer = [...plutoDvrEntries.values()].find((e) =>
+        e !== entry && e.region === entry.region && e.channelId === entry.channelId && e.buffer.segments.length
+      );
+      ingestPlutoPlaylist(entry.buffer, parsed, {
+        session: new URL(url).searchParams.get('sid') || '',
+        peer: peer?.buffer || null,
+      });
+      if (!entry.buffer.segments.length) {
+        return { ok: true, status: 200, body: rewritePlutoM3u8(result.body, url, 'variant') };
+      }
+      return { ok: true, status: 200, body: renderPlutoBuffer(entry.buffer) };
+    } catch (err) {
+      entry.lastPoll = Date.now();
+      if (entry.buffer.segments.length && Date.now() - entry.buffer.updatedAt < 60_000) {
+        return { ok: true, status: 200, body: renderPlutoBuffer(entry.buffer) };
+      }
+      throw err;
+    } finally {
+      entry.inFlight = null;
+    }
+  })();
+  return entry.inFlight;
+}
+
+function ensurePlutoDvrTimer() {
+  if (plutoDvrTimer) return;
+  plutoDvrTimer = setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of plutoDvrEntries) {
+      if (!isPinnedPluto(entry.region, entry.channelId) && now - entry.lastAccess > PLUTO_DVR_IDLE_MS) {
+        plutoDvrEntries.delete(key);
+        continue;
+      }
+      if (!entry.inFlight && now - entry.lastPoll >= PLUTO_DVR_POLL_MS - 500) {
+        pollPlutoDvr(entry).catch(() => {});
+      }
+    }
+    for (const p of PLUTO_DVR_PINNED) {
+      const exists = [...plutoDvrEntries.values()].some((e) => e.region === p.region && e.channelId === p.channelId);
+      if (!exists && plutoDvrStarted) {
+        refreshPlutoDvrChannel(p.region, p.channelId).catch(() => {});
+      }
+    }
+  }, PLUTO_DVR_POLL_MS);
+  plutoDvrTimer.unref?.();
+}
+
+let plutoDvrStarted = false;
+export function startPlutoDvr() {
+  if (plutoDvrStarted) return;
+  plutoDvrStarted = true;
+  ensurePlutoDvrTimer();
+  for (const p of PLUTO_DVR_PINNED) {
+    refreshPlutoDvrChannel(p.region, p.channelId)
+      .then(() => Promise.all([...plutoDvrEntries.values()]
+        .filter((e) => e.region === p.region && e.channelId === p.channelId)
+        .map((e) => pollPlutoDvr(e))))
+      .catch((err) => console.warn('Pluto DVR prewarm failed:', err?.message || err));
+  }
+}
+
+async function fetchPlutoVariantRaw(targetUrl) {
   const doFetch = () =>
     fetch(targetUrl, {
       headers: {
@@ -885,7 +1027,30 @@ export async function fetchPlutoVariantPlaylist(encodedUrl) {
     return { ok: false, status: resp.status, error: `Pluto variant HTTP ${resp.status}` };
   }
   const text = await resp.text();
-  return { ok: true, status: 200, body: rewritePlutoM3u8(text, targetUrl, 'variant') };
+  return { ok: true, status: 200, body: text };
+}
+
+export async function fetchPlutoVariantPlaylist(encodedUrl, regionHint = '') {
+  if (!encodedUrl || typeof encodedUrl !== 'string' || encodedUrl.length > 4096) {
+    return { ok: false, status: 400, error: 'Missing playlist parameter' };
+  }
+  let targetUrl;
+  try {
+    targetUrl = Buffer.from(encodedUrl, 'base64url').toString('utf8');
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== 'https:' || !isAllowedPlutoHost(parsed.hostname)) {
+      return { ok: false, status: 403, error: 'Disallowed host' };
+    }
+  } catch {
+    return { ok: false, status: 400, error: 'Invalid playlist parameter' };
+  }
+
+  const region = ['es', 'de', 'latam'].includes(regionHint) ? regionHint : '';
+  const entry = getPlutoDvrEntry(targetUrl, region, true);
+  if (entry) return pollPlutoDvr(entry, 2000);
+  const result = await fetchPlutoVariantRaw(targetUrl);
+  if (!result.ok) return result;
+  return { ok: true, status: 200, body: rewritePlutoM3u8(result.body, targetUrl, 'variant') };
 }
 
 function buildPlutoEsCrimeChannels() {
@@ -1136,59 +1301,51 @@ async function fetchSpanishChannels() {
   });
 }
 
+// Publicly listed by iptv-org; hosted by a third-party provider.
+const GERMAN_CHANNELS = [
+  {
+    id: 'de-prosieben',
+    name: 'ProSieben',
+    country: 'DE',
+    category: 'Vollprogramm',
+    description: 'ProSieben live',
+    logo: '',
+    streamUrl: 'https://dash4.antik.sk/live/test_pro_sieben_tizen/playlist.m3u8',
+    webUrl: 'https://www.joyn.de/mediatheken/prosieben',
+    source: 'iptv-org (Drittanbieter)',
+  },
+  {
+    id: 'de-rtl',
+    name: 'RTL',
+    country: 'DE',
+    category: 'Vollprogramm',
+    description: 'RTL live',
+    logo: '',
+    streamUrl: 'https://dash4.antik.sk/live/test_rtl_ger_tizen/playlist.m3u8',
+    webUrl: 'https://www.rtl.de/',
+    source: 'iptv-org (Drittanbieter)',
+  },
+  {
+    id: 'de-vox',
+    name: 'VOX',
+    country: 'DE',
+    category: 'Vollprogramm',
+    description: 'VOX live',
+    logo: '',
+    streamUrl: 'https://dash4.antik.sk/live/test_vox_tizen/playlist.m3u8',
+    webUrl: 'https://www.vox.de/',
+    source: 'iptv-org (Drittanbieter)',
+  },
+];
+
 async function fetchGermanChannels() {
-  const sources = [
-    { url: 'https://raw.githubusercontent.com/Free-TV/IPTV/master/playlists/playlist_germany.m3u8', name: 'Free-TV/IPTV' },
-    { url: 'https://iptv-org.github.io/iptv/countries/de.m3u', name: 'iptv-org' },
-  ];
-
-  for (const src of sources) {
-    try {
-      const resp = await fetch(src.url, {
-        headers: { 'User-Agent': 'KI-Film-Scout-Player/1.0' },
-        signal: AbortSignal.timeout(12_000),
-      });
-      if (!resp.ok) continue;
-      const text = await resp.text();
-      const parsed = parseM3uPlaylist(text, 'DE');
-      if (!parsed.length) continue;
-
-      const seenNames = new Set();
-      const scored = [];
-      for (const ch of parsed) {
-        const cleanName = cleanGermanChannelName(ch.name);
-        if (DE_EXCLUDE_PATTERNS.some((re) => re.test(cleanName))) continue;
-        const key = normalizeAlertText(cleanName);
-        if (!key || seenNames.has(key)) continue;
-        seenNames.add(key);
-        const { category, description } = classifyGermanChannel(cleanName);
-        scored.push({
-          score: scoreName(cleanName, DE_PRIORITY_NAMES),
-          channel: {
-            ...ch,
-            id: `de-${key.replace(/\s+/g, '-').slice(0, 36)}`,
-            name: cleanName,
-            category,
-            description,
-            source: src.name,
-          },
-        });
-      }
-      scored.sort((a, b) => b.score - a.score || a.channel.name.localeCompare(b.channel.name, 'de'));
-      return scored.slice(0, 24).map((s) => s.channel);
-    } catch (err) {
-      console.warn(`DE playlist fetch failed (${src.name}):`, err?.message || err);
-    }
-  }
-  return [];
+  return GERMAN_CHANNELS;
 }
 
 const CURATED_MOVIE_CHANNELS = [
   { id: 'es-fast-pluto-cine-accion', name: 'Pluto TV Cine Acción', country: 'ES', category: 'Kino & Serien', description: 'Actionfilme rund um die Uhr auf Spanisch – viel Tempo, Verfolgungsjagden und bekannte Stars.', streamUrl: '/api/live-tv/pluto/es/5dcb62e63d4d8f0009f36881/master.m3u8', source: 'Pluto TV ES' },
   { id: 'es-fast-pluto-scifi', name: 'Pluto TV Sci-Fi', country: 'ES', category: 'Kino & Serien', description: 'Science-Fiction-Filme und -Serien auf Spanisch.', streamUrl: '/api/live-tv/pluto/es/5b4fc274694c027be6ed3eea/master.m3u8', source: 'Pluto TV ES' },
   { id: 'es-fast-runtime-espanol', name: 'Runtime Español', country: 'ES', category: 'Kino & Serien', description: 'Spanischer 720p-Spielfilmsender mit Action, Thrillern und Hollywood-Titeln.', streamUrl: 'https://run-rt-uh-roku.otteravision.com/run/rt_uh/rt_uh.m3u8', source: 'Runtime' },
-  { id: 'de-fast-pluto-movies', name: 'Pluto TV Movies', country: 'DE', category: 'Kino & Serien', description: 'Deutscher Pluto-Hauptfilmkanal mit wechselnden Spielfilmen von Action bis Thriller.', streamUrl: '/api/live-tv/pluto/de/5c5c3b948002db3c3e0b262e/master.m3u8', source: 'Pluto TV DE' },
-  { id: 'de-fast-moviedome', name: 'Moviedome', country: 'DE', category: 'Kino & Serien', description: 'Deutscher 24/7-Spielfilmkanal mit Genre- und Action-Filmen.', streamUrl: '/api/live-tv/pluto/de/615c1e5ce3039400070a0547/master.m3u8', source: 'Pluto TV DE' },
 ].map((c) => ({ ...c, logo: '', webUrl: '' }));
 
 function withCurated(list, country) {
