@@ -226,8 +226,25 @@ export function ingestPlutoPlaylist(buffer, parsed, { session = '', now = Date.n
 
   buffer.initialized = true;
   buffer.updatedAt = now;
+  // Filler passed through before any movie arrived is no longer needed
+  // once the movie starts. Remove it from the head, keeping sequences monotonic.
+  if (buffer.segments.some((s) => !s.isBreak)) {
+    while (buffer.segments.length > 1 && buffer.segments[0].isBreak) {
+      removeFirstSegment(buffer);
+    }
+  }
   trimPlutoBuffer(buffer, now);
   return added;
+}
+
+function removeFirstSegment(buffer) {
+  const first = buffer.segments.shift();
+  buffer.mediaSequence++;
+  if (buffer.segments[0]?.discontinuity) {
+    buffer.discontinuitySequence++;
+    buffer.segments[0].discontinuity = false;
+  }
+  return first;
 }
 
 export function trimPlutoBuffer(buffer, now = Date.now()) {
@@ -235,13 +252,8 @@ export function trimPlutoBuffer(buffer, now = Date.now()) {
   while (buffer.segments.length > 3) {
     const first = buffer.segments[0];
     if (total <= MAX_BUFFER_SEC && now - first.addedAt <= MAX_AGE_MS) break;
-    buffer.segments.shift();
+    removeFirstSegment(buffer);
     total -= first.duration;
-    buffer.mediaSequence++;
-    if (buffer.segments[0].discontinuity) {
-      buffer.discontinuitySequence++;
-      buffer.segments[0].discontinuity = false;
-    }
   }
 }
 
