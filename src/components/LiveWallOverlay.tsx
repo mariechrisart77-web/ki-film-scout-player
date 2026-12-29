@@ -7,6 +7,7 @@ import { usePreviewsAllowed } from '../lib/mainPlayback';
 import { AnimatedEpornerThumb, epornerRatingKey } from './EpornerSection';
 import useDualWall from './useDualWall';
 import ChannelBackdrop, { rememberFrame } from './ChannelBackdrop';
+import AdCoverOverlay from './AdCoverOverlay';
 import {
   adultTileToWallItem,
   buildAdultMixFeed,
@@ -223,6 +224,7 @@ const LiveWallTile = memo(function LiveWallTile({
           webkit-playsinline="true"
         />
       )}
+      {visible && <AdCoverOverlay videoRef={videoRef} channel={channel} tile fit="cover" />}
 
       {visible && status === 'loading' && (
         <div className="kfWallTile__state">

@@ -1028,9 +1028,15 @@ const ALLOWED_HLS_PROXY_HOSTS = [
   '.cloudfront.net',
   '.streamlock.net',
   'live.adultiptv.net',
+  'media.fastcdnnet.com',
+  'cdn.adultiptv.net',
+  '5f22d76e220e1.streamlock.net',
+  '200.194.238.229',
   '.fastcdn.com',
   '.otteravision.com',
 ];
+
+const HTTP_HLS_PROXY_HOSTS = new Set(['200.194.238.229']);
 
 function isAllowedHlsProxyHost(hostname) {
   const h = String(hostname || '').toLowerCase();
@@ -1044,7 +1050,9 @@ app.get('/api/live-tv/hls-proxy', async (req, res) => {
     const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
     if (!rawUrl) return res.status(400).type('text/plain').send('Missing url');
     const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' || !isAllowedHlsProxyHost(parsed.hostname)) {
+    // v26: Plain-HTTP nur fuer ausdruecklich freigegebene Hosts (z. B. Porn Classic)
+    const httpAllowed = parsed.protocol === 'http:' && HTTP_HLS_PROXY_HOSTS.has(parsed.hostname.toLowerCase());
+    if ((parsed.protocol !== 'https:' && !httpAllowed) || !isAllowedHlsProxyHost(parsed.hostname)) {
       return res.status(403).type('text/plain').send('Host not allowed');
     }
     const upstream = await fetch(parsed.toString(), {

@@ -8,6 +8,7 @@ import Hls from 'hls.js';
 import useWallPreviews from './useWallPreviews';
 import useDualWall from './useDualWall';
 import ChannelBackdrop, { backdropStyle, rememberFrame } from './ChannelBackdrop';
+import AdCoverOverlay from './AdCoverOverlay';
 import { AnimatedEpornerThumb, epornerRatingKey } from './EpornerSection';
 import {
   adultTileToWallItem,
@@ -365,6 +366,7 @@ export function AdultLiveThumb({ channel, active }: { channel: LiveChannel; acti
     <>
       <ChannelBackdrop channel={channel} />
       {active && <video ref={ref} className={'kfWallTile__video adultMixCard__live' + (ready ? '' : ' kfPreviewPending')} muted playsInline autoPlay preload="auto" />}
+      {active && <AdCoverOverlay videoRef={ref} channel={channel} tile fit="cover" />}
     </>
   );
 }

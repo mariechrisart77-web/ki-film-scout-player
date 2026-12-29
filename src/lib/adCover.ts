@@ -1,0 +1,163 @@
+import { useEffect, useState } from 'react';
+
+export type AdCoverMode = 'off' | 'blur' | 'mirror';
+export type AdZoom = 0 | 8 | 15;
+
+export interface AdCoverPrefs {
+  mode: AdCoverMode;
+  zoom: AdZoom;
+}
+
+/** Rechteck in Prozent des Videobilds. */
+export interface AdRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type AdLayout = 'mycam' | 'cuckold' | 'banner' | 'livecams' | 'passion' | 'pornclassic' | 'sunbeach';
+
+export const AD_LAYOUTS: Record<AdLayout, AdRect[]> = {
+  // AdultIPTV Standard: Logo oben links, QR unten links, "go to mycamtv.com", Figur unten rechts
+  mycam: [
+    { x: 3.0, y: 1.5, w: 13.6, h: 22.0 },
+    { x: 2.8, y: 64.0, w: 16.2, h: 33.5 },
+    { x: 27.0, y: 75.5, w: 43.5, h: 13.0 },
+    { x: 84.0, y: 50.0, w: 16.0, h: 50.0 },
+  ],
+  // Cuckold: zusaetzlich Banner "CUCKOLD SESSIONS" unten rechts
+  cuckold: [
+    { x: 3.0, y: 1.5, w: 13.6, h: 22.0 },
+    { x: 2.8, y: 64.0, w: 16.2, h: 33.5 },
+    { x: 27.0, y: 75.5, w: 43.5, h: 13.0 },
+    { x: 68.0, y: 50.0, w: 32.0, h: 50.0 },
+  ],
+  // Gay / Asian: breiter Banner unten mit QR rechts
+  banner: [{ x: 0, y: 68.5, w: 100, h: 31.5 }],
+  // Live Cams: Werbung auf den schwarzen Seitenflaechen
+  livecams: [
+    { x: 0, y: 0, w: 34.8, h: 100 },
+    { x: 65.2, y: 0, w: 34.8, h: 100 },
+  ],
+  passion: [
+    { x: 6.0, y: 3.0, w: 16.0, h: 9.5 },
+    { x: 88.5, y: 2.5, w: 6.5, h: 10.0 },
+  ],
+  pornclassic: [{ x: 86.0, y: 2.0, w: 12.0, h: 12.0 }],
+  sunbeach: [
+    { x: 85.0, y: 0.5, w: 14.5, h: 16.0 },
+    { x: 12.5, y: 1.0, w: 16.0, h: 6.0 },
+    { x: 83.0, y: 22.5, w: 17.0, h: 21.0 },
+    { x: 83.0, y: 85.0, w: 17.0, h: 15.0 },
+  ],
+};
+
+const MODE_KEY = 'kinoflow_adcover_mode_v26';
+const ZOOM_KEY = 'kinoflow_adcover_zoom_v26';
+const EVENT = 'kinoflow-adcover-change';
+
+export function loadAdCoverPrefs(): AdCoverPrefs {
+  let mode: AdCoverMode = 'blur';
+  let zoom: AdZoom = 8;
+  try {
+    const m = localStorage.getItem(MODE_KEY);
+    if (m === 'off' || m === 'blur' || m === 'mirror') mode = m;
+    const z = Number(localStorage.getItem(ZOOM_KEY));
+    if (localStorage.getItem(ZOOM_KEY) !== null && (z === 0 || z === 8 || z === 15)) zoom = z as AdZoom;
+  } catch {
+    // ignore
+  }
+  return { mode, zoom };
+}
+
+export function saveAdCoverPrefs(next: Partial<AdCoverPrefs>) {
+  const cur = loadAdCoverPrefs();
+  const merged = { ...cur, ...next };
+  try {
+    localStorage.setItem(MODE_KEY, merged.mode);
+    localStorage.setItem(ZOOM_KEY, String(merged.zoom));
+  } catch {
+    // ignore
+  }
+  window.dispatchEvent(new CustomEvent(EVENT, { detail: merged }));
+}
+
+export function useAdCoverPrefs(): [AdCoverPrefs, (next: Partial<AdCoverPrefs>) => void] {
+  const [prefs, setPrefs] = useState<AdCoverPrefs>(() => loadAdCoverPrefs());
+  useEffect(() => {
+    const handler = (e: Event) => setPrefs((e as CustomEvent).detail as AdCoverPrefs);
+    const storage = (e: StorageEvent) => {
+      if (e.key === MODE_KEY || e.key === ZOOM_KEY) setPrefs(loadAdCoverPrefs());
+    };
+    window.addEventListener(EVENT, handler);
+    window.addEventListener('storage', storage);
+    return () => {
+      window.removeEventListener(EVENT, handler);
+      window.removeEventListener('storage', storage);
+    };
+  }, []);
+  return [prefs, saveAdCoverPrefs];
+}
+
+export function adLayoutOf(channel?: { adLayout?: string; source?: string; id?: string } | null): AdLayout | null {
+  if (!channel) return null;
+  const l = channel.adLayout as AdLayout | undefined;
+  if (l && AD_LAYOUTS[l]) return l;
+  return null;
+}
+
+/** Same-origin Proxy-URL, damit Canvas-Frames nicht "tainted" sind. */
+export function proxiedStreamUrl(url: string): string {
+  if (!url || url.startsWith('/')) return url;
+  return '/api/live-tv/hls-proxy?url=' + encodeURIComponent(url);
+}
+
+export interface RenderedRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Lage des tatsaechlich gezeichneten Videobilds innerhalb des Video-Elements
+ * (object-fit contain/cover) plus optionaler CSS-Zoom um die Mitte.
+ */
+export function renderedVideoRect(
+  video: HTMLVideoElement,
+  stage: HTMLElement,
+  fit: 'contain' | 'cover',
+  zoomPct: number
+): RenderedRect | null {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (!vw || !vh) return null;
+  // Layout-Groesse ohne CSS-Transform (getBoundingClientRect waere durch den Zoom vergroessert)
+  const ew = video.offsetWidth;
+  const eh = video.offsetHeight;
+  if (!ew || !eh) return null;
+  let ox = 0;
+  let oy = 0;
+  let node: HTMLElement | null = video;
+  while (node && node !== stage) {
+    ox += node.offsetLeft;
+    oy += node.offsetTop;
+    node = node.offsetParent as HTMLElement | null;
+  }
+  const scale = fit === 'cover' ? Math.max(ew / vw, eh / vh) : Math.min(ew / vw, eh / vh);
+  let width = vw * scale;
+  let height = vh * scale;
+  let left = ox + (ew - width) / 2;
+  let top = oy + (eh - height) / 2;
+  const z = 1 + zoomPct / 100;
+  if (z !== 1) {
+    const cx = ox + ew / 2;
+    const cy = oy + eh / 2;
+    left = cx + (left - cx) * z;
+    top = cy + (top - cy) * z;
+    width *= z;
+    height *= z;
+  }
+  return { left, top, width, height };
+}

@@ -1,4 +1,5 @@
 import { useSprinklePref } from '../lib/adultMix';
+import { useAdCoverPrefs, type AdCoverMode, type AdZoom } from '../lib/adCover';
 import { useState } from 'react';
 import type { CustomSource } from '../model/film';
 
@@ -66,6 +67,7 @@ export default function SourcesView({
   onRemoveSource,
 }: SourcesViewProps) {
   const [sprinkleOn, setSprinkleOn] = useSprinklePref();
+  const [adPrefs, setAdPrefs] = useAdCoverPrefs();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
@@ -231,8 +233,42 @@ export default function SourcesView({
           {sprinkleOn ? 'An' : 'Aus'}
         </button>
       </div>
+      <div className="sourcesSprinkleRow sourcesAdCoverRow">
+        <span>🔞 Werbung abdecken (Sender mit eingebrannter Werbung)</span>
+        <div className="sourcesAdCoverBtns" role="radiogroup" aria-label="Werbung abdecken">
+          {(['off', 'blur', 'mirror'] as AdCoverMode[]).map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={adPrefs.mode === m}
+              className={'sourcesAdCoverBtn' + (adPrefs.mode === m ? ' sourcesAdCoverBtn--on' : '')}
+              onClick={() => setAdPrefs({ mode: m })}
+            >
+              {m === 'off' ? 'Aus' : m === 'blur' ? 'Unschärfe' : 'Spiegel'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="sourcesSprinkleRow sourcesAdCoverRow">
+        <span>🔍 Leichter Zoom (gleiche Sender)</span>
+        <div className="sourcesAdCoverBtns" role="radiogroup" aria-label="Leichter Zoom">
+          {([0, 8, 15] as AdZoom[]).map((z) => (
+            <button
+              key={z}
+              type="button"
+              role="radio"
+              aria-checked={adPrefs.zoom === z}
+              className={'sourcesAdCoverBtn' + (adPrefs.zoom === z ? ' sourcesAdCoverBtn--on' : '')}
+              onClick={() => setAdPrefs({ zoom: z })}
+            >
+              {z === 0 ? 'Aus' : z + ' %'}
+            </button>
+          ))}
+        </div>
+      </div>
       <footer className="sourcesVersionFooter" aria-label="App-Version">
-        KinoFlow · v25
+        KinoFlow · v26
       </footer>
     </section>
   );

@@ -73,6 +73,8 @@ export interface LiveChannel {
   reachable?: boolean;
   latencyMs?: number;
   adultGroup?: string;
+  /** v26: Layout eingebrannter Werbung (siehe lib/adCover.ts) */
+  adLayout?: string;
 }
 
 export interface LiveScanResponse {

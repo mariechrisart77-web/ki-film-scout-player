@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { setMainPlayerMounted, setMainPlayerPlaying, setMainPlayerBuffering } from '../lib/mainPlayback';
 import TapControls from './TapControls';
+import AdCoverOverlay from './AdCoverOverlay';
+import { adLayoutOf, proxiedStreamUrl, useAdCoverPrefs } from '../lib/adCover';
 import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import type { LiveChannel } from '../model/liveTv';
@@ -121,6 +123,8 @@ export default function SmartPlayer({
 }: SmartPlayerProps) {
   // Video / YouTube refs
   const videoRef = useRef<WebKitVideoElement | null>(null);
+  const [adPrefs] = useAdCoverPrefs();
+  const [mirrorFailedFor, setMirrorFailedFor] = useState<string | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const suspendedPlutoRef = useRef<{ url: string; lag: number; at: number } | null>(null);
   const ytHostRef = useRef<HTMLDivElement | null>(null);
@@ -651,6 +655,11 @@ export default function SmartPlayer({
   }, [kind, ytCues, lernfeldOpen, subLang]);
 
   // =========================================================================
+  // v26: Fuer den Spiegel-Modus laufen Sender mit eingebrannter Werbung ueber den eigenen Proxy (CORS-sauber fuer Canvas)
+  const adLayout = kind === 'hls' ? adLayoutOf(channel) : null;
+  const mirrorWanted = Boolean(adLayout) && adPrefs.mode === 'mirror' && mirrorFailedFor !== (channel?.id || '');
+  const playbackUrl = channel ? (mirrorWanted ? proxiedStreamUrl(channel.streamUrl) : channel.streamUrl) : '';
+
   // 2. HLS <video> LIFECYCLE (reuses mounted <video> across channel switches)
   // =========================================================================
   useEffect(() => {
@@ -677,13 +686,13 @@ export default function SmartPlayer({
     // Release the main decoder completely while the preview wall is open.
     if (paused) {
       if (
-        channel.streamUrl.startsWith('/api/live-tv/pluto/') &&
+        playbackUrl.startsWith('/api/live-tv/pluto/') &&
         video.seekable.length > 0 &&
         Number.isFinite(video.currentTime)
       ) {
         const end = video.seekable.end(video.seekable.length - 1);
         suspendedPlutoRef.current = {
-          url: channel.streamUrl,
+          url: playbackUrl,
           lag: Math.max(0, end - video.currentTime),
           at: Date.now(),
         };
@@ -847,7 +856,7 @@ export default function SmartPlayer({
       );
 
     if (supportsNativeHls) {
-      video.src = channel.streamUrl;
+      video.src = playbackUrl;
       video.load();
       if (!pausedRef.current) {
         video.play().catch(() => {});
@@ -855,16 +864,16 @@ export default function SmartPlayer({
     } else if (Hls.isSupported()) {
       hls = new Hls({
         enableWorker: true,
-        lowLatencyMode: !channel.streamUrl.startsWith('/api/live-tv/pluto/'),
+        lowLatencyMode: !playbackUrl.startsWith('/api/live-tv/pluto/'),
         startLevel: 0,
         backBufferLength: 60,
-        maxBufferLength: channel.streamUrl.startsWith('/api/live-tv/pluto/') ? 30 : 10,
-        maxMaxBufferLength: channel.streamUrl.startsWith('/api/live-tv/pluto/') ? 45 : 20,
+        maxBufferLength: playbackUrl.startsWith('/api/live-tv/pluto/') ? 30 : 10,
+        maxMaxBufferLength: playbackUrl.startsWith('/api/live-tv/pluto/') ? 45 : 20,
         manifestLoadingTimeOut: 6000,
         fragLoadingTimeOut: 8000,
       });
       hlsRef.current = hls;
-      hls.loadSource(channel.streamUrl);
+      hls.loadSource(playbackUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         tryPlay();
@@ -899,7 +908,7 @@ export default function SmartPlayer({
       }
       hlsRef.current = null;
     };
-  }, [kind, channel?.streamUrl, startupTimeoutMs, isMini, paused]);
+  }, [kind, channel?.streamUrl, playbackUrl, mirrorWanted, startupTimeoutMs, isMini, paused]);
 
   // Pluto DVR: start once at 85% of the available window.
   const plutoDvrDoneRef = useRef<string | null>(null);
@@ -1334,6 +1343,7 @@ export default function SmartPlayer({
             <>
               <video
                 ref={videoRef}
+                crossOrigin={mirrorWanted ? 'anonymous' : undefined}
                 className="kfPlayerStage__video"
                 controls={false}
                 playsInline
@@ -1342,7 +1352,23 @@ export default function SmartPlayer({
                 webkit-playsinline="true"
                 x-webkit-airplay="allow"
               />
-              {!isMini && <TapControls videoRef={videoRef} live={!isPlutoDvr} />}
+              {kind === 'hls' && (
+                <AdCoverOverlay
+                  videoRef={videoRef as unknown as { current: HTMLVideoElement | null }}
+                  channel={channel}
+                  mirrorFailed={mirrorFailedFor === (channel?.id || '')}
+                  onMirrorProblem={() => setMirrorFailedFor(channel?.id || '')}
+                />
+              )}
+              {!isMini && (
+                <TapControls
+                  videoRef={videoRef}
+                  live={!isPlutoDvr}
+                  adCover={Boolean(adLayout)}
+                  adMode={adPrefs.mode}
+                  adZoom={adPrefs.zoom}
+                />
+              )}
               {(hlsStatus === 'loading' || hlsBuffering) && hlsStatus !== 'error' && !paused && (
                 <div className="kfPlayerStage__loadingBadge" aria-live="polite">
                   <span className="kfPlayerStage__loadingDot" />

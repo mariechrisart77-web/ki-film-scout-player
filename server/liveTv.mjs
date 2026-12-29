@@ -1391,6 +1391,14 @@ const ADULT_GROUP_BY_SLUG = {
   bigdick: 'hardcore',
   gay: 'gay',
 };
+// v26: gemessene Werbe-Layouts je AdultIPTV-Slug
+const ADULT_AD_LAYOUT = {
+  cuckold: 'cuckold',
+  gay: 'banner',
+  asian: 'banner',
+  livecams: 'livecams',
+};
+
 const ADULT_LIVE_CHANNELS = [
   {
     id: 'adult-sunbeach-tv',
@@ -1403,6 +1411,7 @@ const ADULT_LIVE_CHANNELS = [
     streamUrl: 'https://59ec5453559f0.streamlock.net/mexicotv/smil:miamitvmexico/playlist.m3u8',
     webUrl: '',
     source: 'SunBeach TV',
+    adLayout: 'sunbeach',
   },
   {
     id: 'adult-miami-tv-hd',
@@ -1451,7 +1460,35 @@ const ADULT_LIVE_CHANNELS = [
     streamUrl: `https://live.adultiptv.net/${slug}.m3u8`,
     webUrl: '',
     source: 'AdultIPTV',
+    adLayout: ADULT_AD_LAYOUT[slug] || 'mycam',
   })),
+  // v26: weitere internationale 18+ Livesender mit deutlich weniger eingebrannter Werbung
+  {
+    id: 'adult-passionxxx-hd',
+    name: 'PassionXXX HD',
+    country: 'ADULT',
+    category: '18+ Live',
+    adultGroup: 'all',
+    description: '1080p HD · Italienischer Erotik-Sender, nur kleine Logos oben',
+    logo: '',
+    streamUrl: 'https://5f22d76e220e1.streamlock.net/canale9/canale9/playlist.m3u8',
+    webUrl: '',
+    source: 'PassionXXX',
+    adLayout: 'passion',
+  },
+  {
+    id: 'adult-porn-classic',
+    name: 'Porn Classic',
+    country: 'ADULT',
+    category: '18+ Live',
+    adultGroup: 'all',
+    description: '720p · Klassiker-Programm, nur kleines Logo oben rechts (ueber Server-Proxy)',
+    logo: '',
+    streamUrl: '/api/live-tv/hls-proxy?url=' + encodeURIComponent('http://200.194.238.229:8383/live/pornclassic/playlist.m3u8'),
+    webUrl: '',
+    source: 'Porn Classic',
+    adLayout: 'pornclassic',
+  },
 ];
 
 async function fetchAdultChannels() {

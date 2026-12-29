@@ -5500,3 +5500,71 @@ video.kfPreviewPending {
     pointer-events: none;
   }
 }
+
+/* v26: Werbung abdecken */
+.kfAdCover {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  overflow: hidden;
+}
+.kfAdCover--tile {
+  z-index: 2;
+}
+.kfAdCover__blur {
+  position: absolute;
+  -webkit-backdrop-filter: blur(18px) saturate(1.1);
+  backdrop-filter: blur(18px) saturate(1.1);
+  background: rgba(0, 0, 0, 0.28);
+  border-radius: 10px;
+}
+.kfAdCover--tile .kfAdCover__blur {
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-radius: 5px;
+}
+.kfAdCover__mirror {
+  position: absolute;
+  pointer-events: none;
+}
+.kfTapControls__adCover {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  z-index: 4;
+}
+.kfTapControls__adLabel {
+  font-size: 11px;
+  opacity: 0.85;
+  margin-right: 2px;
+}
+.sourcesAdCoverBtns {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sourcesAdCoverBtn {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 13px;
+}
+.sourcesAdCoverBtn--on {
+  background: #e0245e;
+  border-color: #e0245e;
+  color: #fff;
+}
+.sourcesAdCoverRow {
+  flex-wrap: wrap;
+  gap: 8px;
+}

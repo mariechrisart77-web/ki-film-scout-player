@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { saveAdCoverPrefs, type AdCoverMode, type AdZoom } from '../lib/adCover';
 
 interface TapControlsProps {
   videoRef: { current: HTMLVideoElement | null };
@@ -8,6 +9,10 @@ interface TapControlsProps {
   onQuality?: (q: string) => void;
   /** Live-Stream ohne sinnvolle Dauer: keine Zeitleiste / Sprungtasten */
   live?: boolean;
+  /** v26: Sender mit eingebrannter Werbung -> Umschalter "Werbung abdecken" */
+  adCover?: boolean;
+  adMode?: AdCoverMode;
+  adZoom?: AdZoom;
 }
 
 const HIDE_MS = 2500;
@@ -27,7 +32,7 @@ function fmt(sec: number): string {
  * verschwindet nach 2,5 s ohne Interaktion und bei einem zweiten Tippen sofort.
  * Kein Ereignis (Pufferung, timeupdate, Qualitaetswechsel ...) blendet sie ein.
  */
-export default function TapControls({ videoRef, qualities, quality, onQuality, live = false }: TapControlsProps) {
+export default function TapControls({ videoRef, qualities, quality, onQuality, live = false, adCover = false, adMode = 'blur', adZoom = 8 }: TapControlsProps) {
   const [visible, setVisible] = useState(false);
   const [paused, setPaused] = useState(true);
   const [time, setTime] = useState(0);
@@ -173,6 +178,38 @@ export default function TapControls({ videoRef, qualities, quality, onQuality, l
                   }}
                 >
                   {q}
+                </button>
+              ))}
+            </div>
+          )}
+          {adCover && (
+            <div className="kfTapControls__adCover" onPointerDown={stop} onClick={stop}>
+              <span className="kfTapControls__adLabel">Werbung</span>
+              {(['off', 'blur', 'mirror'] as AdCoverMode[]).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={'kfTapControls__q' + (adMode === m ? ' kfTapControls__q--active' : '')}
+                  onClick={() => {
+                    saveAdCoverPrefs({ mode: m });
+                    interact();
+                  }}
+                >
+                  {m === 'off' ? 'Aus' : m === 'blur' ? 'Unschärfe' : 'Spiegel'}
+                </button>
+              ))}
+              {([0, 8, 15] as AdZoom[]).map((z) => (
+                <button
+                  key={'z' + z}
+                  type="button"
+                  className={'kfTapControls__q' + (adZoom === z ? ' kfTapControls__q--active' : '')}
+                  onClick={() => {
+                    saveAdCoverPrefs({ zoom: z });
+                    interact();
+                  }}
+                  aria-label={'Zoom ' + z + ' %'}
+                >
+                  {z === 0 ? '1×' : '+' + z + '%'}
                 </button>
               ))}
             </div>
