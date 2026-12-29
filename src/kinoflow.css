@@ -5529,8 +5529,8 @@ video.kfPreviewPending {
   -webkit-backdrop-filter: blur(9px);
   backdrop-filter: blur(9px);
   background: rgba(0, 0, 0, 0.12);
-  -webkit-mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.85) 25%, rgba(0, 0, 0, 0.45) 55%, transparent 78%);
-  mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.85) 25%, rgba(0, 0, 0, 0.45) 55%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.95) 30%, rgba(0, 0, 0, 0.7) 60%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.95) 30%, rgba(0, 0, 0, 0.7) 60%, transparent 100%);
 }
 .kfAdCover__mirror {
   position: absolute;

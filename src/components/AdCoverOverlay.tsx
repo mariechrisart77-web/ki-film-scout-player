@@ -249,10 +249,18 @@ export default function AdCoverOverlay({
             octx.drawImage(video, (r.x / 100) * vw, (r.y / 100) * vh, (r.w / 100) * vw, (r.h / 100) * vh, 0, 0, ow, oh);
             octx.restore();
             octx.globalCompositeOperation = 'destination-in';
-            const g = octx.createRadialGradient(ow / 2, oh / 2, Math.min(ow, oh) * 0.18, ow / 2, oh / 2, Math.max(ow, oh) * 0.58);
-            g.addColorStop(0, 'rgba(0,0,0,0.78)');
-            g.addColorStop(0.6, 'rgba(0,0,0,0.5)');
+            // Ellipse ueber das ganze Feld: Mitte deckt die Figur deutlich ab, zu den Raendern laeuft sie weich aus
+            octx.save();
+            octx.translate(ow / 2, oh / 2);
+            octx.scale(ow / 2, oh / 2);
+            const g = octx.createRadialGradient(0, 0, 0.25, 0, 0, 1.0);
+            g.addColorStop(0, 'rgba(0,0,0,0.94)');
+            g.addColorStop(0.55, 'rgba(0,0,0,0.82)');
+            g.addColorStop(0.8, 'rgba(0,0,0,0.4)');
             g.addColorStop(1, 'rgba(0,0,0,0)');
+            octx.fillStyle = g;
+            octx.fillRect(-1, -1, 2, 2);
+            octx.restore();
             octx.fillStyle = g;
             octx.fillRect(0, 0, ow, oh);
             octx.globalCompositeOperation = 'source-over';
