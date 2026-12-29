@@ -72,6 +72,7 @@ export interface LiveChannel {
   source: string;
   reachable?: boolean;
   latencyMs?: number;
+  adultGroup?: string;
 }
 
 export interface LiveScanResponse {
@@ -199,7 +200,11 @@ export interface EpornerCategory {
   label: string;
   query: string;
   order: string;
+  gay?: number;
+  group?: string;
 }
+
+export type AdultQuickFilter = 'all' | 'cuckold' | 'bdsm' | 'hardcore' | 'gay';
 
 export interface EpornerVideo {
   id: string;

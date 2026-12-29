@@ -1,19 +1,37 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { AdultRating, EpornerCategory, EpornerVideo } from '../model/liveTv';
 
-const DEFAULT_CATEGORIES: EpornerCategory[] = [
-  { id: 'all', label: 'Top Woche', query: 'all', order: 'top-weekly' },
-  { id: 'hd', label: 'HD 1080p', query: '1080p', order: 'top-weekly' },
-  { id: 'milf', label: 'MILF', query: 'milf', order: 'top-weekly' },
-  { id: 'fetish', label: 'Fetish & BDSM', query: 'bdsm fetish', order: 'top-weekly' },
-  { id: 'latina', label: 'Latina', query: 'latina', order: 'top-weekly' },
-  { id: 'lesbian', label: 'Lesbian', query: 'lesbian', order: 'top-weekly' },
-  { id: 'threesome', label: 'Threesome', query: 'threesome', order: 'top-weekly' },
-  { id: 'pov', label: 'POV', query: 'pov', order: 'top-weekly' },
-  { id: 'anal', label: 'Anal', query: 'anal', order: 'top-weekly' },
-  { id: 'amateur', label: 'Amateur', query: 'amateur', order: 'top-weekly' },
-  { id: 'german', label: 'Deutsch', query: 'german', order: 'top-weekly' },
-  { id: 'spanish', label: 'Spanisch', query: 'spanish', order: 'top-weekly' },
+export const DEFAULT_CATEGORIES: EpornerCategory[] = [
+  { id: 'cuckold', label: 'Cuckold', query: 'cuckold', order: 'top-rated', group: 'cuckold' },
+  { id: 'hotwife', label: 'Hotwife', query: 'hotwife', order: 'top-rated', group: 'cuckold' },
+  { id: 'wifesharing', label: 'Wife Sharing', query: 'wife sharing', order: 'top-rated', group: 'cuckold' },
+  { id: 'femdom-cuckold', label: 'Femdom Cuckold', query: 'femdom cuckold', order: 'top-rated', group: 'cuckold' },
+  { id: 'swinger', label: 'Swinger', query: 'swinger', order: 'top-rated', group: 'cuckold' },
+  { id: 'bdsm', label: 'BDSM', query: 'bdsm', order: 'top-weekly', group: 'bdsm' },
+  { id: 'bondage', label: 'Bondage', query: 'bondage', order: 'top-weekly', group: 'bdsm' },
+  { id: 'femdom', label: 'Femdom / Domina', query: 'femdom', order: 'top-weekly', group: 'bdsm' },
+  { id: 'spanking', label: 'Spanking', query: 'spanking', order: 'top-weekly', group: 'bdsm' },
+  { id: 'fetish', label: 'Fetisch & BDSM', query: 'bdsm fetish', order: 'top-weekly', group: 'bdsm' },
+  { id: 'latex', label: 'Latex & Leder', query: 'latex', order: 'top-weekly', group: 'bdsm' },
+  { id: 'hardcore', label: 'Hardcore', query: 'hardcore', order: 'top-weekly', group: 'hardcore' },
+  { id: 'rough', label: 'Rough', query: 'rough sex', order: 'top-weekly', group: 'hardcore' },
+  { id: 'gangbang', label: 'Gangbang', query: 'gangbang', order: 'top-weekly', group: 'hardcore' },
+  { id: 'deepthroat', label: 'Deepthroat', query: 'deepthroat', order: 'top-weekly', group: 'hardcore' },
+  { id: 'gay', label: 'Gay', query: 'all', order: 'top-weekly', gay: 2, group: 'gay' },
+  { id: 'gay-bdsm', label: 'Gay BDSM / Fetisch', query: 'bdsm', order: 'top-weekly', gay: 2, group: 'gay' },
+  { id: 'gay-hardcore', label: 'Gay Hardcore', query: 'hardcore', order: 'top-weekly', gay: 2, group: 'gay' },
+  { id: 'gay-amateur', label: 'Gay Amateur', query: 'amateur', order: 'top-weekly', gay: 2, group: 'gay' },
+  { id: 'gay-latino', label: 'Gay Latino', query: 'latino', order: 'top-weekly', gay: 2, group: 'gay' },
+  { id: 'all', label: 'Top Woche', query: 'all', order: 'top-weekly', group: 'all' },
+  { id: 'hd', label: 'HD 1080p', query: '1080p', order: 'top-weekly', group: 'all' },
+  { id: 'milf', label: 'MILF', query: 'milf', order: 'top-weekly', group: 'all' },
+  { id: 'latina', label: 'Latina', query: 'latina', order: 'top-weekly', group: 'all' },
+  { id: 'threesome', label: 'Threesome', query: 'threesome', order: 'top-weekly', group: 'all' },
+  { id: 'pov', label: 'POV', query: 'pov', order: 'top-weekly', group: 'all' },
+  { id: 'anal', label: 'Anal', query: 'anal', order: 'top-weekly', group: 'all' },
+  { id: 'amateur', label: 'Amateur', query: 'amateur', order: 'top-weekly', group: 'all' },
+  { id: 'german', label: 'Deutsch', query: 'german', order: 'top-weekly', group: 'all' },
+  { id: 'spanish', label: 'Spanisch', query: 'spanish', order: 'top-weekly', group: 'all' },
 ];
 
 export function epornerRatingKey(videoId: string): string {
@@ -61,6 +79,7 @@ interface EpornerSectionProps {
   query: string;
   order: string;
   activeCatId: string;
+  categoryGroup?: string;
   adultRatings: Record<string, AdultRating>;
   topOnly: boolean;
   showHidden: boolean;
@@ -82,6 +101,7 @@ export default function EpornerSection({
   query,
   order,
   activeCatId,
+  categoryGroup = 'all',
   adultRatings,
   topOnly,
   showHidden,
@@ -185,7 +205,9 @@ export default function EpornerSection({
         </form>
 
         <div className="tvGuideCatRow" role="group" aria-label="Eporner Kategorien">
-          {DEFAULT_CATEGORIES.map((cat) => (
+          {DEFAULT_CATEGORIES.filter(
+            (cat) => categoryGroup === 'all' || cat.group === categoryGroup
+          ).map((cat) => (
             <button
               key={cat.id}
               type="button"

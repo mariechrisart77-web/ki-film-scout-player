@@ -1119,7 +1119,16 @@ app.get('/api/nsfw/videos', async (req, res) => {
     const order = typeof req.query.order === 'string' ? req.query.order : 'top-weekly';
     const page = Number(req.query.page) || 1;
     const perPage = Number(req.query.per_page) || 24;
-    const data = await searchEpornerVideos({ query, order, page, perPage });
+    const cat = typeof req.query.cat === 'string' ? req.query.cat : '';
+    const gay = typeof req.query.gay === 'string' ? req.query.gay : undefined;
+    const data = await searchEpornerVideos({
+      query,
+      order: typeof req.query.order === 'string' ? req.query.order : '',
+      page,
+      perPage,
+      cat,
+      gay,
+    });
     return res.json(data);
   } catch (err) {
     console.error('NSFW search error:', err?.message || err);

@@ -11,19 +11,63 @@ const searchCache = new Map();
 const resolveCache = new Map();
 
 export const EPORNER_CATEGORIES = [
-  { id: 'all', label: 'Top Woche', query: 'all', order: 'top-weekly' },
-  { id: 'hd', label: 'HD 1080p', query: '1080p', order: 'top-weekly' },
-  { id: 'milf', label: 'MILF', query: 'milf', order: 'top-weekly' },
-  { id: 'fetish', label: 'Fetish & BDSM', query: 'bdsm fetish', order: 'top-weekly' },
-  { id: 'latina', label: 'Latina', query: 'latina', order: 'top-weekly' },
-  { id: 'lesbian', label: 'Lesbian', query: 'lesbian', order: 'top-weekly' },
-  { id: 'threesome', label: 'Threesome', query: 'threesome', order: 'top-weekly' },
-  { id: 'pov', label: 'POV', query: 'pov', order: 'top-weekly' },
-  { id: 'anal', label: 'Anal', query: 'anal', order: 'top-weekly' },
-  { id: 'amateur', label: 'Amateur', query: 'amateur', order: 'top-weekly' },
-  { id: 'german', label: 'Deutsch', query: 'german', order: 'top-weekly' },
-  { id: 'spanish', label: 'Spanisch', query: 'spanish', order: 'top-weekly' },
+  // Cuckold / Hotwife ganz vorne (Lieblingskanal der User ist AdultIPTV Cuckold)
+  { id: 'cuckold', label: 'Cuckold', query: 'cuckold', order: 'top-rated', gay: 0, group: 'cuckold', titleAny: ['cuckold', 'cuck'] },
+  { id: 'hotwife', label: 'Hotwife', query: 'hotwife', order: 'top-rated', gay: 0, group: 'cuckold', titleAny: ['hotwife', 'hot wife', 'hot-wife'] },
+  { id: 'wifesharing', label: 'Wife Sharing', query: 'wife sharing', order: 'top-rated', gay: 0, group: 'cuckold', titleAny: ['sharing', 'shared', 'shares', 'share'] },
+  { id: 'femdom-cuckold', label: 'Femdom Cuckold', query: 'femdom cuckold', order: 'top-rated', gay: 0, group: 'cuckold', titleAny: ['cuckold', 'cuck'], requireAny: ['femdom', 'mistress', 'domina', 'dominat', 'chastity', 'strapon', 'pegging', 'goddess'] },
+  { id: 'swinger', label: 'Swinger', query: 'swinger', order: 'top-rated', gay: 0, group: 'cuckold', titleAny: ['swing'] },
+  // Harte BDSM- & Fetisch-Kategorien
+  { id: 'bdsm', label: 'BDSM', query: 'bdsm', order: 'top-weekly', gay: 0, group: 'bdsm', titleAny: ['bdsm'] },
+  { id: 'bondage', label: 'Bondage', query: 'bondage', order: 'top-weekly', gay: 0, group: 'bdsm', titleAny: ['bondage', 'bound', 'tied', 'shibari', 'rope'] },
+  { id: 'femdom', label: 'Femdom / Domina', query: 'femdom', order: 'top-weekly', gay: 0, group: 'bdsm', titleAny: ['femdom', 'domina', 'mistress', 'dominat', 'goddess'] },
+  { id: 'spanking', label: 'Spanking', query: 'spanking', order: 'top-weekly', gay: 0, group: 'bdsm', titleAny: ['spank'] },
+  { id: 'fetish', label: 'Fetisch & BDSM', query: 'bdsm fetish', order: 'top-weekly', gay: 0, group: 'bdsm', titleAny: [] },
+  { id: 'latex', label: 'Latex & Leder', query: 'latex', order: 'top-weekly', gay: 0, group: 'bdsm', titleAny: ['latex', 'leather', 'leder'] },
+  // Hardcore
+  { id: 'hardcore', label: 'Hardcore', query: 'hardcore', order: 'top-weekly', gay: 0, group: 'hardcore', titleAny: [] },
+  { id: 'rough', label: 'Rough', query: 'rough sex', order: 'top-weekly', gay: 0, group: 'hardcore', titleAny: ['rough'] },
+  { id: 'gangbang', label: 'Gangbang', query: 'gangbang', order: 'top-weekly', gay: 0, group: 'hardcore', titleAny: ['gangbang', 'gang bang', 'gang-bang'] },
+  { id: 'deepthroat', label: 'Deepthroat', query: 'deepthroat', order: 'top-weekly', gay: 0, group: 'hardcore', titleAny: ['deepthroat', 'deep throat', 'deep-throat'] },
+  // Gay (Maenner)
+  { id: 'gay', label: 'Gay', query: 'all', order: 'top-weekly', gay: 2, group: 'gay', titleAny: [] },
+  { id: 'gay-bdsm', label: 'Gay BDSM / Fetisch', query: 'bdsm', order: 'top-weekly', gay: 2, group: 'gay', titleAny: ['bdsm', 'bondage', 'bound', 'tied', 'fetish', 'leather', 'latex'] },
+  { id: 'gay-hardcore', label: 'Gay Hardcore', query: 'hardcore', order: 'top-weekly', gay: 2, group: 'gay', titleAny: [] },
+  { id: 'gay-amateur', label: 'Gay Amateur', query: 'amateur', order: 'top-weekly', gay: 2, group: 'gay', titleAny: [] },
+  { id: 'gay-latino', label: 'Gay Latino', query: 'latino', order: 'top-weekly', gay: 2, group: 'gay', titleAny: ['latin'] },
+  // Bisherige allgemeine Kategorien
+  { id: 'all', label: 'Top Woche', query: 'all', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'hd', label: 'HD 1080p', query: '1080p', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'milf', label: 'MILF', query: 'milf', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'latina', label: 'Latina', query: 'latina', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'threesome', label: 'Threesome', query: 'threesome', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'pov', label: 'POV', query: 'pov', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'anal', label: 'Anal', query: 'anal', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'amateur', label: 'Amateur', query: 'amateur', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'german', label: 'Deutsch', query: 'german', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
+  { id: 'spanish', label: 'Spanisch', query: 'spanish', order: 'top-weekly', gay: 0, group: 'all', titleAny: [] },
 ];
+
+const CATEGORY_BY_ID = new Map(EPORNER_CATEGORIES.map((c) => [c.id, c]));
+
+// Lesbian fliegt komplett raus (Titel, Keywords und Eporner-Kategorie "lesbians").
+const LESBIAN_RE = /lesb|lezdom|girl[-\s]?on[-\s]?girl/i;
+
+function categorySlugs(raw) {
+  const c = raw?.categories;
+  if (!Array.isArray(c)) return [];
+  return c
+    .map((x) => (typeof x === 'string' ? x : String(x?.slug || x?.name || '')))
+    .map((x) => x.toLowerCase());
+}
+
+const TRANS_RE = /\b(trans|shemale|sissy|femboy|ladyboy|tranny|tgirl|futa|trap)\b/i;
+
+function isLesbianVideo(raw) {
+  const text = String(raw?.title || '') + ' ' + String(raw?.keywords || '');
+  if (LESBIAN_RE.test(text)) return true;
+  return categorySlugs(raw).includes('lesbians');
+}
 
 const ALLOWED_ORDERS = new Set([
   'top-weekly',
@@ -59,48 +103,131 @@ function normalizeVideo(raw) {
         : `https://www.eporner.com/embed/${encodeURIComponent(raw.id)}/`,
     url: typeof raw.url === 'string' ? raw.url : '',
     keywords: typeof raw.keywords === 'string' ? raw.keywords : '',
+    _lesbian: isLesbianVideo(raw),
   };
 }
 
+function stripInternal(v) {
+  const { _lesbian, ...rest } = v;
+  return rest;
+}
+
+async function fetchEpornerPage(cleanQuery, cleanOrder, page, perPage, gay) {
+  const params = new URLSearchParams({
+    query: cleanQuery,
+    per_page: String(perPage),
+    page: String(page),
+    thumbsize: 'big',
+    order: cleanOrder,
+    gay: String(gay),
+    lq: '0',
+    format: 'json',
+    fields: 'categories',
+  });
+  const resp = await fetch(EPORNER_API_BASE + '?' + params.toString(), {
+    headers: { 'User-Agent': UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!resp.ok) {
+    throw new Error('Eporner API HTTP ' + resp.status);
+  }
+  return resp.json();
+}
+
+// Die Eporner-Suche matcht auch Tags, daher sind viele Treffer thematisch unscharf.
+// Fuer Nischen-Kategorien holen wir mehrere API-Seiten und ziehen Titel-Treffer nach vorne.
+const NICHE_API_PAGES = 3;
+const NICHE_FETCH_SIZE = 100;
+
 export async function searchEpornerVideos({
   query = 'all',
-  order = 'top-weekly',
+  order = '',
   page = 1,
   perPage = 24,
+  cat = '',
+  gay = undefined,
 } = {}) {
-  const cleanQuery = String(query || 'all').trim().slice(0, 120) || 'all';
-  const cleanOrder = ALLOWED_ORDERS.has(order) ? order : 'top-weekly';
+  const category = CATEGORY_BY_ID.get(String(cat || '').trim()) || null;
+  const cleanQuery = String((category ? category.query : query) || 'all').trim().slice(0, 120) || 'all';
+  const wantedOrder = order || (category ? category.order : 'top-weekly');
+  const cleanOrder = ALLOWED_ORDERS.has(wantedOrder) ? wantedOrder : 'top-weekly';
   const cleanPage = Math.max(1, Math.min(50, Number(page) || 1));
   const cleanPerPage = Math.max(6, Math.min(40, Number(perPage) || 24));
 
-  const cacheKey = `${cleanQuery}|${cleanOrder}|${cleanPage}|${cleanPerPage}`;
+  let gayFlag = category ? category.gay : 0;
+  if (!category) {
+    if (['0', '1', '2'].includes(String(gay))) {
+      gayFlag = Number(gay);
+    } else if (/\bgay\b/i.test(cleanQuery)) {
+      gayFlag = 2;
+    }
+  }
+
+  const titleAny = category?.titleAny || [];
+  const requireAny = category?.requireAny || [];
+  const niche = titleAny.length > 0 || requireAny.length > 0 || gayFlag === 2;
+
+  const cacheKey = [category?.id || '', cleanQuery, cleanOrder, cleanPage, cleanPerPage, gayFlag].join('|');
   const cached = searchCache.get(cacheKey);
   if (cached && Date.now() - cached.fetchedAt < SEARCH_CACHE_TTL_MS) {
     return cached.data;
   }
 
-  const params = new URLSearchParams({
-    query: cleanQuery,
-    per_page: String(cleanPerPage),
-    page: String(cleanPage),
-    thumbsize: 'big',
-    order: cleanOrder,
-    gay: '0',
-    lq: '1',
-    format: 'json',
-  });
+  let videos = [];
+  let totalPages = 1;
+  let totalCount = 0;
 
-  const resp = await fetch(`${EPORNER_API_BASE}?${params.toString()}`, {
-    headers: { 'User-Agent': UA, Accept: 'application/json' },
-    signal: AbortSignal.timeout(12000),
-  });
-  if (!resp.ok) {
-    throw new Error(`Eporner API HTTP ${resp.status}`);
+  if (!niche) {
+    const json = await fetchEpornerPage(cleanQuery, cleanOrder, cleanPage, cleanPerPage, gayFlag);
+    videos = (Array.isArray(json.videos) ? json.videos : [])
+      .map(normalizeVideo)
+      .filter(Boolean)
+      .filter((v) => !v._lesbian);
+    totalPages = Number(json.total_pages) || 1;
+    totalCount = Number(json.total_count) || videos.length;
+  } else {
+    // Client-Seite N entspricht API-Seiten (N-1)*3+1 .. N*3
+    const firstApiPage = (cleanPage - 1) * NICHE_API_PAGES + 1;
+    const results = [];
+    for (let i = 0; i < NICHE_API_PAGES; i++) {
+      const p = firstApiPage + i;
+      // Eporner bittet um sequentielle Abrufe
+      const json = await fetchEpornerPage(cleanQuery, cleanOrder, p, NICHE_FETCH_SIZE, gayFlag);
+      results.push(json);
+      if (p >= (Number(json.total_pages) || 1)) break;
+    }
+    const apiTotalPages = Number(results[0]?.total_pages) || 1;
+    totalPages = Math.max(1, Math.ceil(apiTotalPages / NICHE_API_PAGES));
+    const seen = new Set();
+    const pool = [];
+    for (const json of results) {
+      for (const raw of Array.isArray(json.videos) ? json.videos : []) {
+        const v = normalizeVideo(raw);
+        if (!v || seen.has(v.id) || v._lesbian) continue;
+        seen.add(v.id);
+        pool.push(v);
+      }
+    }
+    const title = (v) => v.title.toLowerCase();
+    const isPrimary = (v) => {
+      const titleOk = titleAny.length === 0 || titleAny.some((w) => title(v).includes(w));
+      if (!titleOk) return false;
+      if (requireAny.length === 0) return true;
+      const text = (v.title + ' ' + v.keywords).toLowerCase();
+      return requireAny.some((w) => text.includes(w));
+    };
+    let primary = pool.filter(isPrimary);
+    let secondary = pool.filter((v) => !isPrimary(v));
+    if (gayFlag === 2) {
+      // Gay unter Maennern zuerst, Trans/Sissy-Clips dahinter
+      const isTrans = (v) => TRANS_RE.test(v.title + ' ' + v.keywords);
+      primary = [...primary.filter((v) => !isTrans(v)), ...primary.filter(isTrans)];
+      secondary = [...secondary.filter((v) => !isTrans(v)), ...secondary.filter(isTrans)];
+    }
+    // Titel-Treffer zuerst, danach die uebrigen Treffer der Suche (bereits ohne Lesbian)
+    videos = [...primary, ...secondary].slice(0, Math.max(cleanPerPage, 36));
+    totalCount = videos.length;
   }
-  const json = await resp.json();
-  const videos = (Array.isArray(json.videos) ? json.videos : [])
-    .map(normalizeVideo)
-    .filter(Boolean);
 
   const payload = {
     ok: true,
@@ -108,13 +235,15 @@ export async function searchEpornerVideos({
     order: cleanOrder,
     page: cleanPage,
     perPage: cleanPerPage,
-    totalCount: Number(json.total_count) || videos.length,
-    totalPages: Number(json.total_pages) || 1,
-    videos,
+    cat: category?.id || '',
+    gay: gayFlag,
+    totalCount,
+    totalPages,
+    videos: videos.map(stripInternal),
   };
 
   searchCache.set(cacheKey, { fetchedAt: Date.now(), data: payload });
-  if (searchCache.size > 80) {
+  if (searchCache.size > 120) {
     const oldestKey = searchCache.keys().next().value;
     if (oldestKey) searchCache.delete(oldestKey);
   }
