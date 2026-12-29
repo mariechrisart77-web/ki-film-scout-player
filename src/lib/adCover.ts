@@ -10,7 +10,7 @@ export interface AdCoverPrefs {
 
 /** Rechteck in Prozent des Videobilds. */
 /** Behandlung eines Werbefelds: follow = globaler Modus, mirror = immer Spiegel, fill = Hintergrundfuellung, feather = weiche, halbtransparente Abdeckung */
-export type AdTreat = 'follow' | 'mirror' | 'fill' | 'feather';
+export type AdTreat = 'follow' | 'mirror' | 'fill' | 'feather' | 'letters';
 
 export interface AdRect {
   x: number;
@@ -87,13 +87,15 @@ export function kombiRects(layout: AdLayout, channelId?: string): AdRect[] | nul
   if (layout !== 'mycam' && layout !== 'cuckold') return null;
   const slug = (channelId || '').replace(/^adult-/, '').replace(/-live$/, '');
   const pink = KOMBI_PINK_X[slug] ?? KOMBI_PINK_X.hardcore;
-  return AD_LAYOUTS[layout].flatMap((r, i): AdRect[] => {
-    // Logo oben links und tanzende Figur unten rechts bleiben in Kombi unbedeckt.
-    if (i === 0 || r.treat === 'feather') return [];
+  return AD_LAYOUTS[layout].flatMap((r): AdRect[] => {
+    // v29 Kombi: nur Spiegel ueber dem QR-Code und einzelne Buchstaben des Schriftzugs.
+    // Keine Abdeckung auf Logo, Figur oder irgendeinem Bereich unten rechts.
+    if (r.treat === 'mirror') return [r];
     if (r.treat === 'fill') {
-      return [{ x: pink - 11.7, y: 78.7, w: 40.1, h: 7.1, treat: 'fill' }];
+      // Nur der Leseausschnitt; gezeichnet werden ausschliesslich die Buchstabenpixel.
+      return [{ x: 540 / 19.2 + pink - 40.3125, y: 840 / 10.8, w: 800 / 19.2, h: 100 / 10.8, treat: 'letters' }];
     }
-    return [r];
+    return [];
   });
 }
 

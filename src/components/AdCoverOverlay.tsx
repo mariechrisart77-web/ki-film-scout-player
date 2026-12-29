@@ -10,6 +10,7 @@ import {
   type RenderedRect,
 } from '../lib/adCover';
 import type { LiveChannel } from '../model/liveTv';
+import { LetterInpainter } from '../lib/letterInpaint';
 
 interface AdCoverOverlayProps {
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -22,7 +23,7 @@ interface AdCoverOverlayProps {
   onMirrorProblem?: () => void;
 }
 
-type Treat = 'blur' | 'mirror' | 'fill' | 'feather';
+type Treat = 'blur' | 'mirror' | 'fill' | 'feather' | 'letters';
 
 function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   const rr = Math.max(0, Math.min(r, w / 2, h / 2));
@@ -70,11 +71,12 @@ export default function AdCoverOverlay({
     if (!coverOn) return null;
     if (t === 'mirror') return canvasBroken ? 'blur' : 'mirror';
     if (t === 'fill') return canvasBroken ? 'blur' : 'fill';
+    if (t === 'letters') return canvasBroken ? null : 'letters';
     if (t === 'feather') return 'feather';
     return mode === 'mirror' ? 'mirror' : 'blur';
   };
   const treated = rects.map((r) => ({ r, t: treatOf(r) })).filter((x) => x.t !== null) as { r: AdRect; t: Treat }[];
-  const needsCanvas = treated.some((x) => x.t === 'mirror' || x.t === 'fill');
+  const needsCanvas = treated.some((x) => x.t === 'mirror' || x.t === 'fill' || x.t === 'letters');
   const active = treated.length > 0;
 
   // Zoom auf das Video selbst anwenden
@@ -130,6 +132,7 @@ export default function AdCoverOverlay({
     let raf = 0;
     let lastDraw = 0;
     let checked = false;
+    let inpainter: LetterInpainter | null = null;
     const items = treated.filter((x) => x.t !== 'blur');
     const draw = (t: number) => {
       raf = window.requestAnimationFrame(draw);
@@ -177,6 +180,9 @@ export default function AdCoverOverlay({
             roundRect(ctx, dx, dy, dw, dh, rr);
             ctx.stroke();
             ctx.restore();
+          } else if (t === 'letters') {
+            if (!inpainter) inpainter = new LetterInpainter();
+            inpainter.draw(ctx, video, r, dx, dy, dw, dh, performance.now(), tile);
           } else if (t === 'fill') {
             // Streifen direkt ueber dem Schriftzug nehmen, nach unten gestreckt und weichzeichnen
             const bandH = Math.max(2, Math.round(dh * 0.35));

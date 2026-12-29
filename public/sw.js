@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kinoflow-shell-v28';
+const CACHE_NAME = 'kinoflow-shell-v29';
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/icons/apple-touch-icon.png',
@@ -12,18 +12,29 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_NAME)
       .then((cache) => cache.addAll(SHELL_ASSETS))
+      .catch(() => {})
       .then(() => self.skipWaiting())
   );
 });
 
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-      )
-      .then(() => self.clients.claim())
+    (async () => {
+      const keys = await caches.keys();
+      const old = keys.filter((k) => k !== CACHE_NAME);
+      await Promise.all(old.map((k) => caches.delete(k)));
+      await self.clients.claim();
+      if (!old.length) return;
+      // Auch offene iPhone-Home-Bildschirm-Apps mit aelteren Versionen neu laden.
+      const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of windows) {
+        client.postMessage({ type: 'KINO_FLOW_UPDATED' });
+      }
+    })()
   );
 });
 
