@@ -142,7 +142,11 @@ export function fetchAdultMix(): Promise<MixClip[]> {
       .then(() => fetch('/api/nsfw/mix'))
       .then((r) => r.json())
       .then((data) => {
-        const vids: MixClip[] = Array.isArray(data?.videos) ? data.videos : [];
+        const raw: MixClip[] = Array.isArray(data?.videos) ? data.videos : [];
+        const vids: MixClip[] = raw.map((v) => {
+          const thumbs = Array.isArray(v.thumbs) ? v.thumbs.filter(Boolean) : [];
+          return { ...v, thumb: v.thumb || thumbs[0] || '', thumbs: thumbs.length ? thumbs : v.thumb ? [v.thumb] : [] };
+        });
         if (vids.length > 0) mixCache = vids;
         else mixPromise = null;
         return vids;

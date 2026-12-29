@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { Film } from '../model/film';
+import { backdropStyle } from './ChannelBackdrop';
 
 interface ThumbProps {
   film: Pick<Film, 'title' | 'thumbnail' | 'adult' | 'genre'>;
@@ -12,7 +13,7 @@ export default function Thumb({ film, className }: ThumbProps) {
 
   if (!film.thumbnail || failedSrc === film.thumbnail) {
     return (
-      <div className={`${className} thumbFallback ${film.adult ? 'thumbFallback--adult' : ''}`} role="img" aria-label={film.title}>
+      <div className={`${className} thumbFallback ${film.adult ? 'thumbFallback--adult' : ''}`} role="img" aria-label={film.title} style={backdropStyle(film.title, Boolean(film.adult))}>
         <span className="thumbFallback__icon" aria-hidden="true">{film.adult ? '18+' : '▶'}</span>
         <span className="thumbFallback__title">{film.title}</span>
       </div>

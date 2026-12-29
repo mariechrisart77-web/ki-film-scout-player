@@ -6,6 +6,7 @@ import useWallPreviews from './useWallPreviews';
 import { usePreviewsAllowed } from '../lib/mainPlayback';
 import { AnimatedEpornerThumb, epornerRatingKey } from './EpornerSection';
 import useDualWall from './useDualWall';
+import ChannelBackdrop, { rememberFrame } from './ChannelBackdrop';
 import {
   adultTileToWallItem,
   buildAdultMixFeed,
@@ -55,7 +56,6 @@ const LiveWallTile = memo(function LiveWallTile({
   onSelect,
 }: LiveWallTileProps) {
   const tileRef = useRef<HTMLDivElement | null>(null);
-  const [logoFailed, setLogoFailed] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [status, setStatus] = useState<'loading' | 'playing' | 'error'>('loading');
 
@@ -98,6 +98,10 @@ const LiveWallTile = memo(function LiveWallTile({
     video.addEventListener('playing', onPlaying);
     video.addEventListener('loadeddata', onPlaying);
     video.addEventListener('error', triggerError);
+    const capture = () => {
+      if (!cancelled) rememberFrame(channel.id, video);
+    };
+    video.addEventListener('timeupdate', capture);
 
     const startStream = () => {
       if (cancelled) return;
@@ -158,11 +162,13 @@ const LiveWallTile = memo(function LiveWallTile({
 
     return () => {
       cancelled = true;
+      rememberFrame(channel.id, video, true);
       clearErrTimeout();
       video.removeEventListener('loadedmetadata', onLoadedMetadata);
       video.removeEventListener('playing', onPlaying);
       video.removeEventListener('loadeddata', onPlaying);
       video.removeEventListener('error', triggerError);
+      video.removeEventListener('timeupdate', capture);
       if (hls) {
         try {
           hls.destroy();
@@ -205,23 +211,11 @@ const LiveWallTile = memo(function LiveWallTile({
       }}
       aria-label={`Zu ${channel.name} wechseln`}
     >
-      <div className="kfWallTile__placeholder" aria-hidden="true">
-        {channel.logo && !logoFailed ? (
-          <img
-            src={channel.logo}
-            alt=""
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            onError={() => setLogoFailed(true)}
-          />
-        ) : (
-          <span>{flag}</span>
-        )}
-      </div>
+      <ChannelBackdrop channel={channel} />
       {visible && (
         <video
           ref={videoRef}
-          className="kfWallTile__video"
+          className={'kfWallTile__video' + (status === 'playing' ? '' : ' kfPreviewPending')}
           autoPlay
           muted
           playsInline
@@ -467,12 +461,6 @@ export default function LiveWallOverlay({
     if (onSelectEporner) onSelectEporner(v);
   };
 
-  const adultCount = items.filter((it) => it.kind !== 'channel').length;
-  const subtitle =
-    mode === 'adult'
-      ? `${items.length} gemischt · Live + Clips · oben läuft dein Stream weiter`
-      : `${normalPool.length} Sender${sprinkleOn && adultCount > 0 ? ` · ${adultCount} × 🔞 eingestreut` : ''} · oben läuft dein Stream weiter`;
-
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -489,7 +477,7 @@ export default function LiveWallOverlay({
       aria-label="Live-Kacheln"
     >
       <div className="kfWallSheet kfWallSheet--scroll" onClick={(e) => e.stopPropagation()}>
-        <header className="kfWallHeader">
+        <header className="kfWallHeader" title={titleOverride ? titleOverride + " · Tipp auf Kachel = oben abspielen" : "Tipp auf Kachel = oben abspielen · 👍 nach oben · 👎 ausblenden"}>
           <div className="kfWallSwitch" role="tablist" aria-label="Normal oder 18+">
             <button
               type="button"
@@ -511,6 +499,21 @@ export default function LiveWallOverlay({
             </button>
           </div>
           <div className="kfWallHeader__actions">
+            {mode === 'normal' && onToggleSprinkle && (
+              <>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sprinkleOn}
+                aria-label="Porno-Kacheln einstreuen"
+                title={'Porno-Kacheln einstreuen: ' + (sprinkleOn ? 'An' : 'Aus')}
+                className={'kfSprinkleToggle kfSprinkleToggle--icon ' + (sprinkleOn ? 'kfSprinkleToggle--on' : '')}
+                onClick={() => onToggleSprinkle(!sprinkleOn)}
+              >
+                🔞
+              </button>
+              </>
+            )}
             {mode === 'adult' && (
               <button
                 type="button"
@@ -531,22 +534,6 @@ export default function LiveWallOverlay({
             </button>
           </div>
         </header>
-        <div className="kfWallSubRow">
-          <span className="kfWallHeader__sub">{titleOverride && mode === 'normal' && !titleOverride.includes('18+') ? titleOverride + ' · ' : ''}{subtitle}</span>
-          {mode === 'normal' && onToggleSprinkle && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={sprinkleOn}
-              className={`kfSprinkleToggle ${sprinkleOn ? 'kfSprinkleToggle--on' : ''}`}
-              onClick={() => onToggleSprinkle(!sprinkleOn)}
-              title="Porno-Kacheln in der normalen Ansicht einstreuen"
-            >
-              🔞 Porno-Kacheln einstreuen: {sprinkleOn ? 'An' : 'Aus'}
-            </button>
-          )}
-        </div>
-
         <div className="kfWallGrid kfWallGrid--scroll" ref={setGridRoot} data-wall-mode={mode}>
           {items.map((it) => {
             if (it.kind === 'clip') {
@@ -586,9 +573,6 @@ export default function LiveWallOverlay({
           )}
         </div>
 
-        <footer className="kfWallFooter">
-          Tipp auf Kachel = oben abspielen · Wand bleibt offen · 👍 nach oben · 👎 ausblenden
-        </footer>
       </div>
     </div>
   );

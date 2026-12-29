@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 
 export function wallPreviewLimit(): number {
   if (typeof window === "undefined") return 5;
-  if (window.innerWidth < 700) return 3;
   const ua = navigator.userAgent;
+  if (/iPhone|iPod/i.test(ua) || window.innerWidth < 700) return 4;
   const tablet =
     /iPad|iPhone|iPod|Android/i.test(ua) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

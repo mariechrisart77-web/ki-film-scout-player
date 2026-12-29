@@ -17,10 +17,11 @@ export default function useDualWall(active: boolean, playerSelector: string): vo
         (el) => el.getClientRects().length > 0 && !el.closest('.kfTabHiddenForMini')
       );
       const player = candidates[0];
+      body.classList.toggle('kfDualWall--noPlayer', !player);
       let top = 0;
       if (player) {
         const rect = player.getBoundingClientRect();
-        top = Math.max(0, Math.round(rect.bottom + 6));
+        top = Math.max(0, Math.round(rect.bottom + 2));
       }
       // Nie mehr als ~62% des Bildschirms fuer den Player reservieren
       top = Math.min(top, Math.round(window.innerHeight * 0.62));
@@ -40,7 +41,7 @@ export default function useDualWall(active: boolean, playerSelector: string): vo
     document.querySelectorAll<HTMLElement>(playerSelector).forEach((el) => ro?.observe(el));
 
     return () => {
-      body.classList.remove('kfDualWall');
+      body.classList.remove('kfDualWall', 'kfDualWall--noPlayer');
       body.style.removeProperty('--kf-dual-top');
       window.clearTimeout(t1);
       window.clearTimeout(t2);

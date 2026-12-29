@@ -7,6 +7,7 @@ import Thumb from './Thumb';
 import Hls from 'hls.js';
 import useWallPreviews from './useWallPreviews';
 import useDualWall from './useDualWall';
+import ChannelBackdrop, { backdropStyle, rememberFrame } from './ChannelBackdrop';
 import { AnimatedEpornerThumb, epornerRatingKey } from './EpornerSection';
 import {
   adultTileToWallItem,
@@ -111,7 +112,6 @@ export default function FilmWallOverlay({
     () => mode + lang + (sprinkleOn ? '1' : '0') + JSON.stringify(items.map((it) => it.key)),
     [mode, lang, sprinkleOn, items]
   );
-  const visiblePosters = useWallPreviews(gridRoot, itemsKey, true);
   const activeLive = useWallPreviews(gridRoot, itemsKey);
 
   useEffect(() => {
@@ -121,12 +121,6 @@ export default function FilmWallOverlay({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
-
-  const adultCount = items.filter((it) => it.kind !== 'film').length;
-  const subtitle =
-    mode === 'adult'
-      ? items.length + ' gemischt · Live + Clips'
-      : normalFilms.length + ' Titel' + (sprinkleOn && adultCount > 0 ? ' · ' + adultCount + ' × 🔞 eingestreut' : '');
 
   const rateBar = (key: string) => {
     if (!onRateItem) return null;
@@ -178,6 +172,33 @@ export default function FilmWallOverlay({
             </button>
           </div>
           <div className="kfWallHeader__actions">
+            {mode === 'normal' && (
+              <>
+              {(['ES', 'DE'] as const).map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  className={'kfWallLangBtn ' + (lang === l ? 'kfWallLangBtn--active' : '')}
+                  aria-pressed={lang === l}
+                  aria-label={l === 'ES' ? 'Nur spanische Filme' : 'Nur deutsche Filme'}
+                  onClick={() => setLang((prev) => (prev === l ? 'ALL' : l))}
+                >
+                  {l === 'ES' ? '🇪🇸' : '🇩🇪'}
+                </button>
+              ))}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sprinkleOn}
+                aria-label="Porno-Kacheln einstreuen"
+                title={'Porno-Kacheln einstreuen: ' + (sprinkleOn ? 'An' : 'Aus')}
+                className={'kfSprinkleToggle kfSprinkleToggle--icon ' + (sprinkleOn ? 'kfSprinkleToggle--on' : '')}
+                onClick={() => setSprinkleOn(!sprinkleOn)}
+              >
+                🔞
+              </button>
+              </>
+            )}
             <button
               type="button"
               className="kfWallBtn kfWallBtn--close"
@@ -188,33 +209,6 @@ export default function FilmWallOverlay({
             </button>
           </div>
         </header>
-
-        <div className="kfWallSubRow">
-          <span className="kfWallHeader__sub">{subtitle}</span>
-          {mode === 'normal' && (
-            <div className="kfWallSubRow__right">
-              {(['ES', 'DE'] as const).map((l) => (
-                <button
-                  key={l}
-                  type="button"
-                  className={'kfWallLangBtn ' + (lang === l ? 'kfWallLangBtn--active' : '')}
-                  onClick={() => setLang((prev) => (prev === l ? 'ALL' : l))}
-                >
-                  {l === 'ES' ? '🇪🇸' : '🇩🇪'}
-                </button>
-              ))}
-              <button
-                type="button"
-                role="switch"
-                aria-checked={sprinkleOn}
-                className={'kfSprinkleToggle ' + (sprinkleOn ? 'kfSprinkleToggle--on' : '')}
-                onClick={() => setSprinkleOn(!sprinkleOn)}
-              >
-                🔞 Porno-Kacheln einstreuen: {sprinkleOn ? 'An' : 'Aus'}
-              </button>
-            </div>
-          )}
-        </div>
 
         {items.length === 0 ? (
           <div className="kfWallEmpty">Keine Titel in dieser Auswahl</div>
@@ -235,7 +229,7 @@ export default function FilmWallOverlay({
                     onClick={() => onPlayAdultClip?.(it.video)}
                     aria-label={it.video.title + ' abspielen'}
                   >
-                    <AnimatedEpornerThumb video={it.video} animate={visiblePosters.has(it.key)} />
+                    <AnimatedEpornerThumb video={it.video} animate={previewsAllowed && activeLive.has(it.key)} />
                     <span className="kfWallTile__adultBadge" aria-label="18+">🔞</span>
                     <div className="kfWallTile__topBadges kfWallTile__topBadges--adult">
                       {r === 'up' && <span className="kfWallTile__topTag">👍</span>}
@@ -288,15 +282,12 @@ export default function FilmWallOverlay({
                   key={it.key}
                   type="button"
                   className="kfWallTile kfFilmTile"
+                  style={backdropStyle(film.id, Boolean(film.adult))}
                   data-wall-id={it.key}
                   onClick={() => onSelectFilm(film)}
                   aria-label={film.title + ' abspielen'}
                 >
-                  {visiblePosters.has(it.key) ? (
-                    <Thumb film={film} className="kfFilmTile__img" />
-                  ) : (
-                    <div className="kfWallTile__placeholder" aria-hidden="true" />
-                  )}
+                  <Thumb film={film} className="kfFilmTile__img" />
                   <div className="kfFilmTile__topLeft">
                     {film.adult && <span className="kfFilmTile__badge kfFilmTile__badge--adult">18+</span>}
                     <span className="kfFilmTile__badge">{langBadge}</span>
@@ -311,7 +302,6 @@ export default function FilmWallOverlay({
           </div>
         )}
 
-        <footer className="kfWallFooter">Tipp auf Kachel = abspielen · 👍 nach oben · 👎 ausblenden</footer>
       </div>
     </div>
   );
@@ -324,9 +314,22 @@ export default function FilmWallOverlay({
 /** Stumme Live-Vorschau fuer eingestreute 18+ Livesender. */
 export function AdultLiveThumb({ channel, active }: { channel: LiveChannel; active: boolean }) {
   const ref = useRef<HTMLVideoElement | null>(null);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     const video = ref.current;
+    setReady(false);
     if (!video || !active || !channel.streamUrl) return;
+    const onPlaying = () => {
+      if (video.readyState >= 2) setReady(true);
+    };
+    const onWaiting = () => {
+      if (video.readyState < 2) setReady(false);
+    };
+    const capture = () => rememberFrame(channel.id, video);
+    video.addEventListener('playing', onPlaying);
+    video.addEventListener('loadeddata', onPlaying);
+    video.addEventListener('waiting', onWaiting);
+    video.addEventListener('timeupdate', capture);
     let hls: Hls | null = null;
     video.muted = true;
     const isApple =
@@ -343,6 +346,11 @@ export function AdultLiveThumb({ channel, active }: { channel: LiveChannel; acti
       hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
     }
     return () => {
+      rememberFrame(channel.id, video, true);
+      video.removeEventListener('playing', onPlaying);
+      video.removeEventListener('loadeddata', onPlaying);
+      video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('timeupdate', capture);
       if (hls) hls.destroy();
       try {
         video.pause();
@@ -355,10 +363,8 @@ export function AdultLiveThumb({ channel, active }: { channel: LiveChannel; acti
   }, [active, channel.streamUrl]);
   return (
     <>
-      <div className="kfWallTile__placeholder" aria-hidden="true">
-        <span>🔞</span>
-      </div>
-      {active && <video ref={ref} className="kfWallTile__video" muted playsInline autoPlay preload="auto" />}
+      <ChannelBackdrop channel={channel} />
+      {active && <video ref={ref} className={'kfWallTile__video adultMixCard__live' + (ready ? '' : ' kfPreviewPending')} muted playsInline autoPlay preload="auto" />}
     </>
   );
 }

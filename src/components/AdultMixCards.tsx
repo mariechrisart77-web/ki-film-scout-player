@@ -1,44 +1,9 @@
 import { usePreviewsAllowed } from '../lib/mainPlayback';
 import { memo, useEffect, useRef, useState } from 'react';
-import Hls from 'hls.js';
 import type { AdultRating, EpornerVideo, LiveChannel } from '../model/liveTv';
 import { AnimatedEpornerThumb, epornerRatingKey } from './EpornerSection';
 import type { AdultTileItem } from '../lib/adultMix';
-
-/** Spielt eine stumme HLS-Vorschau nur, wenn die Kachel sichtbar ist. */
-function useMutedHlsPreview(url: string, active: boolean) {
-  const ref = useRef<HTMLVideoElement | null>(null);
-  useEffect(() => {
-    const video = ref.current;
-    if (!video || !active || !url) return;
-    let hls: Hls | null = null;
-    video.muted = true;
-    const isApple =
-      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    if (isApple && video.canPlayType('application/vnd.apple.mpegurl') !== '') {
-      video.src = url;
-      video.play().catch(() => {});
-    } else if (Hls.isSupported()) {
-      hls = new Hls({ startLevel: 0, capLevelToPlayerSize: true, maxBufferLength: 6, backBufferLength: 0 });
-      hls.autoLevelCapping = 0;
-      hls.loadSource(url);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => video.play().catch(() => {}));
-    }
-    return () => {
-      if (hls) hls.destroy();
-      try {
-        video.pause();
-        video.removeAttribute('src');
-        video.load();
-      } catch {
-        // ignore
-      }
-    };
-  }, [active, url]);
-  return ref;
-}
+import { AdultLiveThumb } from './FilmWallOverlay';
 
 function useInView<T extends HTMLElement>() {
   const ref = useRef<T | null>(null);
@@ -80,7 +45,6 @@ export const AdultMixCard = memo(function AdultMixCard({
   const { ref, inView } = useInView<HTMLDivElement>();
   const isLive = item.kind === 'live';
   const previewsAllowed = usePreviewsAllowed();
-  const videoRef = useMutedHlsPreview(isLive ? item.channel.streamUrl : '', inView && isLive && previewsAllowed);
   const title = isLive ? item.channel.name : item.video.title;
   const rateKey = isLive ? item.channel.id : epornerRatingKey(item.video.id);
   const play = () => {
@@ -104,9 +68,8 @@ export const AdultMixCard = memo(function AdultMixCard({
       aria-label={title + ' abspielen'}
     >
       <div className={variant === 'shelf' ? 'kfShelfCard__thumbWrap' : 'adultGridCard__thumbWrap'}>
-        <div className="adultMixCard__placeholder" aria-hidden="true">🔞</div>
-        {isLive ? (
-          inView && <video ref={videoRef} className="adultMixCard__media" muted playsInline autoPlay preload="auto" />
+        {item.kind === 'live' ? (
+          <AdultLiveThumb channel={item.channel} active={inView && previewsAllowed} />
         ) : (
           <AnimatedEpornerThumb video={item.video} animate={inView} />
         )}

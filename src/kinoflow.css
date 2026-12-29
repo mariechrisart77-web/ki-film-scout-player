@@ -4862,3 +4862,641 @@ body.kfDualWall .detailPage .playerStage {
 .kfPlutoLivePill {
   z-index: 6;
 }
+
+/* ============================================================================
+   KinoFlow v25: edge-to-edge mobile layout, two columns and styled tile art
+   ============================================================================ */
+:root {
+  --kf-safe-top: env(safe-area-inset-top, 0px);
+  --kf-safe-right: env(safe-area-inset-right, 0px);
+  --kf-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --kf-safe-left: env(safe-area-inset-left, 0px);
+}
+html, body, #root {
+  background: #000 !important;
+}
+html, body {
+  margin: 0;
+}
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--kf-safe-top);
+  background: #000;
+  z-index: 1399;
+  pointer-events: none;
+}
+
+@media (max-width: 768px), (orientation: landscape) and (max-height: 540px) {
+  .topHeader {
+    padding-top: var(--kf-safe-top) !important;
+    padding-left: var(--kf-safe-left);
+    padding-right: var(--kf-safe-right);
+    z-index: 60;
+  }
+  .topHeader::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--kf-safe-top);
+    background: #000;
+    pointer-events: none;
+  }
+  body.kfDualWall::before {
+    z-index: 1401;
+  }
+
+  .mainContent {
+    padding-top: 0 !important;
+    padding-left: calc(6px + var(--kf-safe-left)) !important;
+    padding-right: calc(6px + var(--kf-safe-right)) !important;
+    padding-bottom: calc(64px + var(--kf-safe-bottom)) !important;
+  }
+  .remoteLivePage {
+    padding-bottom: 0 !important;
+    max-width: none;
+  }
+
+  .liveStickyShell:not(:has(.kfPlayerWrap--mini)) {
+    position: sticky;
+    top: var(--kf-safe-top) !important;
+    width: calc(100% + 12px) !important;
+    max-width: none !important;
+    margin-left: -6px;
+    margin-right: -6px;
+    padding: 0 !important;
+    gap: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #000 !important;
+    box-shadow: none !important;
+  }
+  .liveStickyShell .kfMiniHost {
+    gap: 0;
+  }
+  .liveStickyShell .kfPlayerWrap:not(.kfPlayerWrap--mini):not(.kfPlayerWrap--cinema) {
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+  .liveStickyShell > .liveSlimBar {
+    min-height: 32px !important;
+    height: 32px;
+    padding: 0 8px !important;
+    background: #000;
+  }
+
+  .detailPage__topBar {
+    margin-bottom: 4px;
+  }
+  .detailPage .playerStage {
+    border-radius: 0;
+    border: 0;
+  }
+}
+
+/* Keep the compact app header reachable on mobile, including its Kacheln button. */
+@media (max-width: 768px) {
+  .topHeader__inner {
+    min-height: 40px;
+    padding: 3px 8px !important;
+  }
+  .topHeader .brandIconImg {
+    width: 28px;
+    height: 28px;
+  }
+  .iosTabBar {
+    padding: 3px calc(4px + var(--kf-safe-right)) var(--kf-safe-bottom) calc(4px + var(--kf-safe-left)) !important;
+    padding-left: calc(4px + var(--kf-safe-left)) !important;
+    padding-right: calc(4px + var(--kf-safe-right)) !important;
+    background: rgba(0, 0, 0, 0.94);
+  }
+  .iosTabBar__item {
+    padding: 2px;
+    gap: 1px;
+    min-height: 44px;
+  }
+}
+
+body.kfDualWall .topHeader {
+  visibility: hidden;
+}
+body.kfDualWall .liveStickyShell {
+  position: fixed !important;
+  top: var(--kf-safe-top) !important;
+  left: 0 !important;
+  right: 0 !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: #000 !important;
+  z-index: 1400 !important;
+}
+body.kfDualWall .liveStickyShell .kfPlayerWrap:not(.kfPlayerWrap--mini) {
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+body.kfDualWall .liveStickyShell > .liveSlimBar {
+  min-height: 30px !important;
+  height: 30px;
+  padding: 0 8px !important;
+}
+body.kfDualWall .detailPage .playerStage {
+  position: fixed !important;
+  top: var(--kf-safe-top) !important;
+  left: 0 !important;
+  transform: none !important;
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+}
+
+@media (min-width: 1101px) {
+  body.kfDualWall .liveStickyShell,
+  body.kfDualWall .detailPage .playerStage {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    width: min(100%, 1000px) !important;
+  }
+}
+
+.kfWallOverlay.kfWallOverlay--dual {
+  top: var(--kf-dual-top, 0px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  padding: 0 !important;
+  background: #000 !important;
+  align-items: stretch;
+}
+body.kfDualWall--noPlayer .kfWallOverlay--dual {
+  padding-top: var(--kf-safe-top) !important;
+}
+.kfWallOverlay--dual .kfWallSheet.kfWallSheet--scroll {
+  width: 100%;
+  max-width: none !important;
+  margin: 0;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: #000;
+  box-shadow: none;
+  height: 100%;
+}
+.kfWallOverlay--dual .kfWallHeader {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  height: 40px;
+  min-height: 40px;
+  padding: 4px 6px;
+}
+.kfWallOverlay--dual .kfWallSwitch {
+  padding: 2px;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.kfWallOverlay--dual .kfWallSwitch__btn {
+  height: 26px;
+  padding: 0 12px;
+  font-size: 12px;
+  line-height: 26px;
+  white-space: nowrap;
+}
+.kfWallOverlay--dual .kfWallHeader__actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.kfWallOverlay--dual .kfWallHeader__actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  min-width: 32px;
+  margin: 0;
+  padding: 0 7px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1;
+}
+.kfWallOverlay--dual .kfSprinkleToggle--icon {
+  width: 34px;
+  padding: 0;
+  font-size: 15px;
+}
+.kfWallOverlay--dual .kfSprinkleToggle--icon:not(.kfSprinkleToggle--on) {
+  filter: grayscale(1);
+  opacity: 0.48;
+}
+@media (max-width: 375px) {
+  .kfWallOverlay--dual .kfWallSwitch__btn {
+    padding: 0 8px;
+  }
+  .kfWallOverlay--dual .kfWallHeader__actions {
+    gap: 3px;
+  }
+  .kfWallOverlay--dual .kfWallHeader__actions button {
+    min-width: 29px;
+  }
+}
+
+.kfWallOverlay--dual .kfWallGrid.kfWallGrid--scroll {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
+  gap: 6px;
+  padding: 0 6px max(6px, var(--kf-safe-bottom));
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 16 / 9;
+  align-self: start;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: linear-gradient(135deg, #312e81, #0f766e);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10);
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.10);
+  z-index: 7;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile--current::after {
+  box-shadow: inset 0 0 0 2px #fb923c;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile--top:not(.kfWallTile--current)::after {
+  box-shadow: inset 0 0 0 2px rgba(74,222,128,0.85);
+}
+@media (min-width: 700px) {
+  .kfWallOverlay--dual .kfWallGrid.kfWallGrid--scroll {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    padding: 0 8px max(8px, var(--kf-safe-bottom));
+  }
+}
+@media (min-width: 1100px) {
+  .kfWallOverlay--dual .kfWallGrid.kfWallGrid--scroll {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.kfChannelBackdrop.kfWallTile__placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  color: #fff;
+  z-index: 0;
+}
+.kfChannelBackdrop__content {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  padding: 12px 8px 14px;
+  text-align: center;
+}
+.kfChannelBackdrop .kfChannelBackdrop__frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
+  opacity: 1;
+}
+.kfChannelBackdrop .kfChannelBackdrop__logo {
+  width: auto;
+  max-width: 66%;
+  max-height: 58%;
+  object-fit: contain;
+  opacity: 1;
+  border-radius: 6px;
+  filter: drop-shadow(0 3px 8px rgba(0,0,0,0.4));
+}
+.kfChannelBackdrop__adultIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 23px;
+  padding: 0 6px;
+  border: 1px solid rgba(255,255,255,0.65);
+  border-radius: 6px;
+  background: rgba(255,255,255,0.13);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+.kfChannelBackdrop__title {
+  max-width: 100%;
+  color: #fff;
+  font-size: clamp(13px, 3.4vw, 20px);
+  font-weight: 850;
+  line-height: 1.1;
+  text-shadow: 0 2px 6px rgba(0,0,0,0.45);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.kfChannelBackdrop__category {
+  color: rgba(255,255,255,0.85);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.kfChannelBackdrop__content:has(.kfChannelBackdrop__logo) {
+  position: absolute;
+  inset: 0 0 16px;
+  padding: 8px;
+}
+
+.kfClipThumb {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.kfClipThumb__fallback {
+  color: rgba(255,255,255,0.9);
+  font-weight: 900;
+  font-size: 20px;
+  border: 1px solid rgba(255,255,255,0.55);
+  border-radius: 6px;
+  padding: 2px 7px;
+}
+.kfClipThumb .epornerCard__img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__video,
+.kfWallOverlay--dual .kfWallGrid .kfFilmTile__img,
+.kfWallOverlay--dual .kfWallGrid .kfClipThumb {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__video {
+  z-index: 1;
+  background: transparent !important;
+}
+.adultMixCard .adultMixCard__live {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+video.kfPreviewPending {
+  opacity: 0 !important;
+}
+
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+  padding: 16px 6px 4px !important;
+  gap: 4px;
+  background: linear-gradient(to top, rgba(0,0,0,0.88), rgba(0,0,0,0.55) 55%, transparent);
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__name {
+  min-width: 0;
+  display: block !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis;
+  font-size: 11px !important;
+  line-height: 15px !important;
+  -webkit-line-clamp: unset !important;
+  color: #fff;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__flag {
+  font-size: 10px;
+  line-height: 1;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__rateBar {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  gap: 3px;
+  z-index: 6;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallRateBtn,
+.adultMixCard__rate .kfWallRateBtn {
+  width: 23px;
+  min-width: 23px;
+  height: 21px;
+  min-height: 21px;
+  padding: 0;
+  font-size: 11px;
+  border-radius: 5px;
+  background: rgba(0,0,0,0.48);
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallRateBtn--up,
+.adultMixCard__rate .kfWallRateBtn--up {
+  background: rgba(22,163,74,0.88);
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallRateBtn--down,
+.adultMixCard__rate .kfWallRateBtn--down {
+  background: rgba(220,38,38,0.88);
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__adultBadge {
+  top: 4px;
+  right: 4px;
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 16px;
+  z-index: 4;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__topBadges {
+  top: 4px;
+  right: 5px;
+  z-index: 4;
+  gap: 3px;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__topBadges--adult {
+  right: 29px;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__liveDot {
+  width: 6px;
+  height: 6px;
+}
+.kfWallOverlay--dual .kfWallGrid .kfWallTile__state {
+  inset: auto 4px 23px auto;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(0,0,0,0.48);
+  font-size: 10px;
+  z-index: 4;
+}
+.kfWallOverlay--dual .kfWallGrid .kfFilmTile__topLeft,
+.kfWallOverlay--dual .kfWallGrid .kfFilmTile__dur {
+  top: 4px;
+  z-index: 4;
+}
+.kfWallOverlay--dual .kfWallGrid .kfFilmTile__topLeft {
+  left: 4px;
+}
+.kfWallOverlay--dual .kfWallGrid .kfFilmTile__dur {
+  right: 4px;
+  bottom: auto;
+}
+@media (min-width: 700px) {
+  .kfWallOverlay--dual .kfWallGrid .kfWallTile__name {
+    font-size: 13px !important;
+    line-height: 17px !important;
+  }
+  .kfChannelBackdrop__title {
+    font-size: 20px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  body.kfDualWall:not(.kfDualWall--noPlayer) .liveStickyShell,
+  body.kfDualWall:not(.kfDualWall--noPlayer) .detailPage .playerStage {
+    left: 0 !important;
+    right: auto !important;
+    top: var(--kf-safe-top) !important;
+    transform: none !important;
+    width: 46vw !important;
+  }
+  body.kfDualWall:not(.kfDualWall--noPlayer) .kfWallOverlay.kfWallOverlay--dual {
+    top: var(--kf-safe-top);
+    left: 46vw;
+    right: 0;
+    width: auto;
+  }
+  .kfWallOverlay--dual .kfWallGrid.kfWallGrid--scroll {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 0 6px max(6px, var(--kf-safe-bottom));
+  }
+  body.kfDualWall--noPlayer .kfWallOverlay--dual .kfWallGrid.kfWallGrid--scroll {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+}
+.liveSlimBtn--mobileWall { display: none; }
+@media (max-width: 768px) {
+  .liveStickyShell .liveSlimBtn--mobileWall {
+    display: inline-flex;
+  }
+  .liveStickyShell .liveSlimBtn {
+    height: 27px;
+  }
+  .appShell:has(> .mainContent .remoteLivePage:not(.kfTabHiddenForMini)) > .topHeader {
+    position: absolute;
+    visibility: hidden;
+    pointer-events: none;
+    display: none;
+  }
+  .appShell:has(> .mainContent .remoteLivePage:not(.kfTabHiddenForMini)) > .mainContent {
+    padding-top: var(--kf-safe-top) !important;
+  }
+}
+@media (min-width: 769px) {
+  @media (orientation: landscape) and (max-height: 540px) {
+    .appShell > .topHeader {
+      z-index: 20;
+      position: relative;
+    }
+    .liveStickyShell .liveSlimBtn--mobileWall {
+      display: inline-flex;
+    }
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .mainContent {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+  }
+  .topHeader {
+    padding-left: 0;
+    padding-right: 0;
+  }
+  body.kfDualWall .liveStickyShell .kfPlayerWrap--cinema {
+    position: relative !important;
+    inset: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 16 / 9;
+    z-index: auto !important;
+  }
+  body.kfDualWall .liveStickyShell .kfPlayerWrap--cinema .kfPlayerStage {
+    width: 100% !important;
+    height: auto !important;
+    aspect-ratio: 16 / 9 !important;
+  }
+}
+
+@media (min-width: 700px) and (min-height: 541px) {
+  body.kfDualWall .liveStickyShell,
+  body.kfDualWall .detailPage .playerStage {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    width: min(calc(100vw - 16px), calc((62dvh - 40px) * 16 / 9), 1200px) !important;
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  body.kfDualWall:not(.kfDualWall--noPlayer) .kfWallOverlay.kfWallOverlay--dual::before {
+    content: "";
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 46vw;
+    background: #000;
+    z-index: -1;
+    pointer-events: none;
+  }
+}

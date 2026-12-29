@@ -1583,6 +1583,20 @@ export default function LiveTvView({
               })()}
             <button
               type="button"
+              className="liveSlimBtn liveSlimBtn--wall liveSlimBtn--mobileWall"
+              onClick={() => setWallOpen(true)}
+              aria-label="Live-Kacheln öffnen"
+              title="Live-Sender als Kachel-Wall"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                <rect x="1.5" y="1.5" width="5" height="5" rx="1" />
+                <rect x="9.5" y="1.5" width="5" height="5" rx="1" />
+                <rect x="1.5" y="9.5" width="5" height="5" rx="1" />
+                <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
+              </svg>
+            </button>
+            <button
+              type="button"
               className={`liveSlimBtn ${searchOpen || channelSearch.trim() ? 'liveSlimBtn--active' : ''}`}
               onClick={() => {
                 setSearchOpen((prev) => {

@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { AdultRating, EpornerCategory, EpornerVideo } from '../model/liveTv';
+import { backdropStyle } from './ChannelBackdrop';
 
 export const DEFAULT_CATEGORIES: EpornerCategory[] = [
   { id: 'cuckold', label: 'Cuckold', query: 'cuckold', order: 'top-rated', group: 'cuckold' },
@@ -47,26 +48,71 @@ export const AnimatedEpornerThumb = memo(function AnimatedEpornerThumb({
   video,
   animate,
 }: AnimatedThumbProps) {
-  const frames = video.thumbs && video.thumbs.length > 1 ? video.thumbs : video.thumb ? [video.thumb] : [];
-  const [idx, setIdx] = useState(0);
+  const primary = video.thumb || video.thumbs?.find(Boolean) || '';
+  const [frame, setFrame] = useState(0);
+  const [animated, setAnimated] = useState('');
+  const [failed, setFailed] = useState<string[]>([]);
 
   useEffect(() => {
-    setIdx(0);
+    setFrame(0);
+    setAnimated('');
+    setFailed([]);
   }, [video.id]);
 
   useEffect(() => {
-    if (!animate || frames.length <= 1) return;
-    const timer = window.setInterval(() => {
-      setIdx((prev) => (prev + 1) % frames.length);
-    }, 900);
-    return () => window.clearInterval(timer);
-  }, [animate, frames.length]);
+    if (!animate) {
+      setAnimated('');
+      return;
+    }
+    const frames = video.thumbs || [];
+    if (frames.length <= 1) return;
+    let cancelled = false;
+    let timer = 0;
+    let index = frame;
+    const tick = () => {
+      index = (index + 1) % frames.length;
+      const next = frames[index];
+      const img = new Image();
+      img.referrerPolicy = 'no-referrer';
+      img.onload = () => {
+        if (!cancelled) {
+          setAnimated(next);
+          setFrame(index);
+        }
+      };
+      img.src = next;
+      timer = window.setTimeout(tick, 1100);
+    };
+    timer = window.setTimeout(tick, 1100);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // The static thumbnail remains visible while subsequent frames preload.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animate, video.id, video.thumbs]);
 
-  const src = frames[idx] || video.thumb;
-  return src ? (
-    <img src={src} alt={video.title} loading="lazy" className="epornerCard__img" />
-  ) : (
-    <div className="epornerCard__placeholder">🎬</div>
+  const candidates = [primary, ...(video.thumbs || [])].filter((u) => u && !failed.includes(u));
+  const base = candidates[0] || '';
+  const src = animate && animated && !failed.includes(animated) ? animated : base;
+  return (
+    <div className="kfClipThumb" style={backdropStyle(video.id, true)}>
+      <span className="kfClipThumb__fallback" aria-hidden="true">18+</span>
+      {src && (
+        <img
+          src={src}
+          alt={video.title}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="epornerCard__img"
+          onError={() => {
+            setFailed((prev) => (prev.includes(src) ? prev : [...prev, src]));
+            if (src === animated) setAnimated('');
+          }}
+        />
+      )}
+    </div>
   );
 });
 
