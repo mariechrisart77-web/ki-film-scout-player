@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-export type AdCoverMode = 'off' | 'blur' | 'mirror';
+export type AdCoverMode = 'off' | 'kombi' | 'blur' | 'mirror';
 export type AdZoom = 0 | 8 | 15;
 
 export interface AdCoverPrefs {
@@ -62,12 +62,27 @@ const MODE_KEY = 'kinoflow_adcover_mode_v26';
 const ZOOM_KEY = 'kinoflow_adcover_zoom_v26';
 const EVENT = 'kinoflow-adcover-change';
 
+const MIGRATED_KEY = 'kinoflow_adcover_kombi_v27';
+
+function isMode(m: string | null): m is AdCoverMode {
+  return m === 'off' || m === 'kombi' || m === 'blur' || m === 'mirror';
+}
+
 export function loadAdCoverPrefs(): AdCoverPrefs {
-  let mode: AdCoverMode = 'blur';
+  // v27: "Kombi" (Logo wie bisher, QR-Karte immer Spiegel, Schriftzug Hintergrundfuellung,
+  // Pin-up kleine weiche Abdeckung) ist Standard. Alte v26-Werte wandern einmalig auf Kombi,
+  // ausser der Nutzer hat ausdruecklich "Aus" gewaehlt.
+  let mode: AdCoverMode = 'kombi';
   let zoom: AdZoom = 8;
   try {
     const m = localStorage.getItem(MODE_KEY);
-    if (m === 'off' || m === 'blur' || m === 'mirror') mode = m;
+    if (!localStorage.getItem(MIGRATED_KEY)) {
+      mode = m === 'off' ? 'off' : 'kombi';
+      localStorage.setItem(MODE_KEY, mode);
+      localStorage.setItem(MIGRATED_KEY, '1');
+    } else if (isMode(m)) {
+      mode = m;
+    }
     const z = Number(localStorage.getItem(ZOOM_KEY));
     if (localStorage.getItem(ZOOM_KEY) !== null && (z === 0 || z === 8 || z === 15)) zoom = z as AdZoom;
   } catch {

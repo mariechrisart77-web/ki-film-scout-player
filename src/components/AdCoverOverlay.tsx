@@ -56,14 +56,16 @@ export default function AdCoverOverlay({
   const [rect, setRect] = useState<RenderedRect | null>(null);
   const [canvasBroken, setCanvasBroken] = useState(false);
 
-  const mode = prefs.mode === 'mirror' && (tile || mirrorFailed) ? 'blur' : prefs.mode;
+  // Kombi verhaelt sich fuer Felder ohne eigene Behandlung wie Unschaerfe (Logo oben links bleibt wie bisher)
+  const mode = prefs.mode === 'kombi' ? 'blur' : prefs.mode === 'mirror' && (tile || mirrorFailed) ? 'blur' : prefs.mode;
   const zoom = tile ? 0 : prefs.zoom;
-  const coverOn = Boolean(layout) && mode !== 'off';
+  const coverOn = Boolean(layout) && prefs.mode !== 'off';
 
   const rects: AdRect[] = layout ? AD_LAYOUTS[layout] : [];
   const treatOf = (r: AdRect): Treat | null => {
     const t = r.treat || 'follow';
-    if (t === 'mirror') return canvasBroken ? (coverOn ? 'blur' : null) : 'mirror';
+    if (!coverOn) return null;
+    if (t === 'mirror') return canvasBroken ? 'blur' : 'mirror';
     if (!coverOn) return null;
     if (t === 'fill') return canvasBroken ? 'blur' : 'fill';
     if (t === 'feather') return 'feather';
@@ -290,7 +292,7 @@ export default function AdCoverOverlay({
     <div
       ref={hostRef}
       className={'kfAdCover' + (tile ? ' kfAdCover--tile' : '')}
-      data-ad-mode={coverOn ? mode : 'off'}
+      data-ad-mode={coverOn ? prefs.mode : 'off'}
       data-ad-layout={layout}
       aria-hidden="true"
     >

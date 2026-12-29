@@ -236,7 +236,7 @@ export default function SourcesView({
       <div className="sourcesSprinkleRow sourcesAdCoverRow">
         <span>🔞 Werbung abdecken (Sender mit eingebrannter Werbung)</span>
         <div className="sourcesAdCoverBtns" role="radiogroup" aria-label="Werbung abdecken">
-          {(['off', 'blur', 'mirror'] as AdCoverMode[]).map((m) => (
+          {(['kombi', 'blur', 'mirror', 'off'] as AdCoverMode[]).map((m) => (
             <button
               key={m}
               type="button"
@@ -245,7 +245,7 @@ export default function SourcesView({
               className={'sourcesAdCoverBtn' + (adPrefs.mode === m ? ' sourcesAdCoverBtn--on' : '')}
               onClick={() => setAdPrefs({ mode: m })}
             >
-              {m === 'off' ? 'Aus' : m === 'blur' ? 'Unschärfe' : 'Spiegel'}
+              {m === 'off' ? 'Aus' : m === 'kombi' ? 'Kombi' : m === 'blur' ? 'Unschärfe' : 'Spiegel'}
             </button>
           ))}
         </div>
@@ -268,7 +268,7 @@ export default function SourcesView({
         </div>
       </div>
       <footer className="sourcesVersionFooter" aria-label="App-Version">
-        KinoFlow · v26
+        KinoFlow · v27
       </footer>
     </section>
   );
