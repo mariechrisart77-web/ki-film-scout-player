@@ -80,6 +80,7 @@ interface EpornerSectionProps {
   order: string;
   activeCatId: string;
   categoryGroup?: string;
+  hideCategories?: boolean;
   adultRatings: Record<string, AdultRating>;
   topOnly: boolean;
   showHidden: boolean;
@@ -102,6 +103,7 @@ export default function EpornerSection({
   order,
   activeCatId,
   categoryGroup = 'all',
+  hideCategories = false,
   adultRatings,
   topOnly,
   showHidden,
@@ -204,7 +206,7 @@ export default function EpornerSection({
           </button>
         </form>
 
-        <div className="tvGuideCatRow" role="group" aria-label="Eporner Kategorien">
+        {!hideCategories && (<div className="tvGuideCatRow" role="group" aria-label="Eporner Kategorien">
           {DEFAULT_CATEGORIES.filter(
             (cat) => categoryGroup === 'all' || cat.group === categoryGroup
           ).map((cat) => (
@@ -217,7 +219,7 @@ export default function EpornerSection({
               {cat.label}
             </button>
           ))}
-        </div>
+        </div>)}
       </div>
 
       {error && (

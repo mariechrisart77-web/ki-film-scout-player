@@ -416,3 +416,49 @@ export async function proxyEpornerStream(req, res, videoId, requestedQuality) {
   });
   nodeStream.pipe(res);
 }
+
+// v23: gemischter Clip-Pool fuer die Kachelwand (Cuckold/Hotwife zuerst gewichtet, BDSM, Hardcore, Top, etwas Gay).
+let mixCache = null;
+const MIX_CACHE_TTL_MS = 15 * 60 * 1000;
+
+export async function getEpornerMix() {
+  if (mixCache && Date.now() - mixCache.fetchedAt < MIX_CACHE_TTL_MS) return mixCache.data;
+  const plan = [
+    ['cuckold', 'cuckold'],
+    ['hotwife', 'cuckold'],
+    ['bdsm', 'bdsm'],
+    ['hardcore', 'hardcore'],
+    ['all', 'all'],
+    ['wifesharing', 'cuckold'],
+    ['femdom', 'bdsm'],
+    ['milf', 'all'],
+    ['gay', 'gay'],
+    ['rough', 'hardcore'],
+    ['latina', 'all'],
+    ['gay-bdsm', 'gay'],
+  ];
+  const results = await Promise.all(
+    plan.map(async ([cat, group]) => {
+      try {
+        const data = await searchEpornerVideos({ cat, page: 1, perPage: 30 });
+        return (data.videos || []).map((v) => ({ ...v, mixGroup: group }));
+      } catch {
+        return [];
+      }
+    })
+  );
+  const seen = new Set();
+  const videos = [];
+  for (let i = 0; i < 30; i++) {
+    for (const list of results) {
+      const v = list[i];
+      if (!v || seen.has(v.id)) continue;
+      if (/lesb/i.test(v.title + ' ' + v.keywords)) continue;
+      seen.add(v.id);
+      videos.push(v);
+    }
+  }
+  const data = { ok: true, count: videos.length, videos };
+  if (videos.length > 0) mixCache = { fetchedAt: Date.now(), data };
+  return data;
+}

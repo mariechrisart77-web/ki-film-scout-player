@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   DMAX_YOUTUBE_EPISODES,
   type AdultRating,
-  type AdultQuickFilter,
   type AlertChannel,
   type ChannelCountry,
   type EpornerCategory,
@@ -44,15 +43,10 @@ import LivePreviewCard from './LivePreviewCard';
 import RadioPlayerPanel from './RadioPlayerPanel';
 import LiveWallOverlay from './LiveWallOverlay';
 import EpornerPlayer from './EpornerPlayer';
-import EpornerSection, { DEFAULT_CATEGORIES, epornerRatingKey } from './EpornerSection';
+import EpornerSection, { epornerRatingKey } from './EpornerSection';
+import { useAdultMix, useSprinklePref } from '../lib/adultMix';
+import type { AdultPlayRequest } from './LiveWallOverlay';
 
-const ADULT_QUICK_FILTERS: { id: AdultQuickFilter; label: string; cat: string }[] = [
-  { id: 'all', label: 'Alle', cat: 'all' },
-  { id: 'cuckold', label: 'Cuckold & Hotwife', cat: 'cuckold' },
-  { id: 'bdsm', label: 'BDSM & Fetisch', cat: 'bdsm' },
-  { id: 'hardcore', label: 'Hardcore', cat: 'hardcore' },
-  { id: 'gay', label: 'Gay', cat: 'gay' },
-];
 
 function isRemovedAdultChannel(ch: LiveChannel): boolean {
   return ch.id === 'adult-lesbian-live' || /lesbian/i.test(ch.name || '');
@@ -172,6 +166,8 @@ interface LiveTvViewProps {
   onClearProgress?: (mediaId: string) => void;
   /** Increment from top header's single ▦ 8er button to open Live-TV 8er-Wall. */
   openWallSignal?: number;
+  /** v23: von der Filme-Seite angefragter 18+ Stream (Porno-Kachel angetippt). */
+  adultPlayRequest?: AdultPlayRequest | null;
 }
 
 function loadLastChannelId(): string | null {
@@ -230,6 +226,7 @@ export default function LiveTvView({
   onSaveProgress,
   onClearProgress,
   openWallSignal = 0,
+  adultPlayRequest = null,
 }: LiveTvViewProps) {
   // Active sub-tab (ONLY ONE panel open at a time!)
   const [subTab, setSubTab] = useState<RemoteSubTab>('channels');
@@ -286,11 +283,11 @@ export default function LiveTvView({
   const [countryFilter, setCountryFilter] = useState<CountryFilter>('ALL');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [adultSubView, setAdultSubView] = useState<'both' | 'live' | 'eporner'>('both');
   const [adultTopOnly, setAdultTopOnly] = useState(false);
   const [adultShowHidden, setAdultShowHidden] = useState(false);
-  const [adultQuickFilter, setAdultQuickFilter] = useState<AdultQuickFilter>('all');
-  const [wallInitialMode, setWallInitialMode] = useState<'live' | 'eporner'>('live');
+  const [sprinkleOn, setSprinkleOn] = useSprinklePref();
+  const mixClips = useAdultMix(true);
+  const [epornerSearchActive, setEpornerSearchActive] = useState(false);
 
   // Eporner API v2 state
   const [epornerVideos, setEpornerVideos] = useState<EpornerVideo[]>([]);
@@ -301,7 +298,6 @@ export default function LiveTvView({
   const [epornerQuery, setEpornerQuery] = useState('all');
   const [epornerOrder, setEpornerOrder] = useState('top-weekly');
   const [epornerCatId, setEpornerCatId] = useState('all');
-  const epornerFetchedOnceRef = useRef(false);
 
   const loadEpornerVideos = useCallback(
     async (opts: { q: string; order: string; page: number; append?: boolean; cat?: string }) => {
@@ -337,12 +333,15 @@ export default function LiveTvView({
     []
   );
 
+  // v23: Standard ist der gemischte Clip-Pool (Cuckold/Hotwife, BDSM, Hardcore, Top, etwas Gay).
+  // Erst eine eigene Suche laedt gezielt ueber die Eporner-Suche.
   useEffect(() => {
-    if (countryFilter === 'ADULT' && !epornerFetchedOnceRef.current) {
-      epornerFetchedOnceRef.current = true;
-      loadEpornerVideos({ q: epornerQuery, order: epornerOrder, page: 1, append: false, cat: epornerCatId });
-    }
-  }, [countryFilter, epornerQuery, epornerOrder, epornerCatId, loadEpornerVideos]);
+    if (epornerSearchActive) return;
+    if (mixClips.length === 0) return;
+    setEpornerVideos(mixClips);
+    setEpornerHasMore(false);
+    setEpornerError(null);
+  }, [mixClips, epornerSearchActive]);
 
   const handleSelectEpornerVideo = useCallback((video: EpornerVideo) => {
     setNowPlaying({ kind: 'eporner', video });
@@ -354,6 +353,23 @@ export default function LiveTvView({
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [wallOpen, setWallOpen] = useState(false);
+
+  useEffect(() => {
+    if (!adultPlayRequest) return;
+    setPreviewChannel(null);
+    if (adultPlayRequest.kind === 'clip' && adultPlayRequest.video) {
+      setNowPlaying({ kind: 'eporner', video: adultPlayRequest.video });
+    } else if (adultPlayRequest.kind === 'live' && adultPlayRequest.channel) {
+      setNowPlaying({ kind: 'channel', channel: adultPlayRequest.channel });
+      saveLastChannelId(adultPlayRequest.channel.id);
+    }
+    window.scrollTo({ top: 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adultPlayRequest?.nonce]);
+
+  useEffect(() => {
+    if (wallOpen) window.scrollTo({ top: 0 });
+  }, [wallOpen]);
 
   useEffect(() => {
     if (openWallSignal > 0) {
@@ -770,7 +786,6 @@ export default function LiveTvView({
       if (adult && isRemovedAdultChannel(ch)) return false;
       if (countryFilter === 'ADULT') {
         if (!adult) return false;
-        if (adultQuickFilter !== 'all' && (ch.adultGroup || 'all') !== adultQuickFilter) return false;
       } else if (countryFilter !== 'ALL' && ch.country !== countryFilter) {
         return false;
       }
@@ -838,7 +853,7 @@ export default function LiveTvView({
       }
       return (indexMap.get(a.id) ?? 0) - (indexMap.get(b.id) ?? 0);
     });
-  }, [allChannels, countryFilter, categoryFilter, sortMode, channelSearch, reachableOnly, reachableIdSet, liveEpg, favoriteSet, favoritesOnly, adultRatings, adultTopOnly, adultShowHidden, adultQuickFilter, failedChannelIds]);
+  }, [allChannels, countryFilter, categoryFilter, sortMode, channelSearch, reachableOnly, reachableIdSet, liveEpg, favoriteSet, favoritesOnly, adultRatings, adultTopOnly, adultShowHidden, failedChannelIds]);
 
   // Grouped channels for "Nach Kategorie" view when Alle Kategorien is active
   const groupedChannels = useMemo(() => {
@@ -1467,7 +1482,6 @@ export default function LiveTvView({
               channel={nowPlaying.channel}
               title={nowPlaying.channel.name}
               startupTimeoutMs={9000}
-              paused={wallOpen}
               controlsVisible={controlsOpen}
               controlsAsSheet
               onCloseControls={() => setControlsOpen(false)}
@@ -1482,7 +1496,6 @@ export default function LiveTvView({
               forceInlineSignal={forceInlineSignal}
             />
           ) : nowPlaying?.kind === 'episode' ? (
-            wallOpen ? null : (
             <SmartPlayer
               key={nowPlaying.episode.id}
               kind="youtube"
@@ -1506,12 +1519,10 @@ export default function LiveTvView({
               onProgress={onSaveProgress}
               onRestart={onClearProgress}
             />
-            )
           ) : nowPlaying?.kind === 'eporner' ? (
             <EpornerPlayer
               key={nowPlaying.video.id}
               video={nowPlaying.video}
-              paused={wallOpen}
             />
           ) : (
             <div className="remoteStage__placeholder">
@@ -1645,9 +1656,11 @@ export default function LiveTvView({
           isAdultMode={countryFilter === 'ADULT'}
           adultRatings={adultRatings}
           onRateItem={onRateAdultItem}
-          epornerVideos={epornerVideos}
+          adultChannels={allChannels.filter((c) => isAdultChannel(c) && !isRemovedAdultChannel(c))}
+          mixClips={mixClips}
           activeEpornerId={nowPlaying?.kind === 'eporner' ? nowPlaying.video.id : undefined}
-          initialWallMode={wallInitialMode}
+          sprinkleOn={sprinkleOn}
+          onToggleSprinkle={setSprinkleOn}
           onSelectEporner={handleSelectEpornerVideo}
           titleOverride={
             countryFilter === 'ADULT'
@@ -1659,7 +1672,6 @@ export default function LiveTvView({
           onSelectChannel={(ch) => handleSelectChannel(ch, false)}
           onClose={() => {
             setWallOpen(false);
-            setWallInitialMode('live');
           }}
         />
       )}
@@ -1911,59 +1923,14 @@ export default function LiveTvView({
             {/* 18+ Sub-Controls: Live-TV + Eporner + Kacheln + Top/Ausgeblendet */}
             {countryFilter === 'ADULT' && !favoritesOnly && (
               <div className="adultToolbar" role="group" aria-label="18+ Ansicht und Filter">
-                <div className="adultToolbar__row">
-                  <button
-                    type="button"
-                    className={`tvGuideCatChip ${adultSubView === 'both' ? 'tvGuideCatChip--active' : ''}`}
-                    onClick={() => setAdultSubView('both')}
-                  >
-                    Beides
-                  </button>
-                  <button
-                    type="button"
-                    className={`tvGuideCatChip ${adultSubView === 'live' ? 'tvGuideCatChip--active' : ''}`}
-                    onClick={() => setAdultSubView('live')}
-                  >
-                    🔴 Live ({filteredChannels.length})
-                  </button>
-                  <button
-                    type="button"
-                    className={`tvGuideCatChip ${adultSubView === 'eporner' ? 'tvGuideCatChip--active' : ''}`}
-                    onClick={() => setAdultSubView('eporner')}
-                  >
-                    🎬 Eporner
-                  </button>
+                                <div className="adultToolbar__row">
                   <button
                     type="button"
                     className="tvGuideCatChip adultToolbar__wallChip"
-                    onClick={() => {
-                      setWallInitialMode(adultSubView === 'eporner' ? 'eporner' : 'live');
-                      setWallOpen(true);
-                    }}
+                    onClick={() => setWallOpen(true)}
                   >
                     ▦ Kacheln
                   </button>
-                </div>
-                <div className="adultToolbar__row adultToolbar__quickRow" role="group" aria-label="18+ Schnellfilter">
-                  {ADULT_QUICK_FILTERS.map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      className={`tvGuideCatChip ${adultQuickFilter === f.id ? 'tvGuideCatChip--active' : ''}`}
-                      onClick={() => {
-                        setAdultQuickFilter(f.id);
-                        const cat = DEFAULT_CATEGORIES.find((c) => c.id === f.cat);
-                        if (cat) {
-                          setEpornerCatId(cat.id);
-                          setEpornerQuery(cat.query);
-                          setEpornerOrder(cat.order);
-                          loadEpornerVideos({ q: cat.query, order: cat.order, page: 1, append: false, cat: cat.id });
-                        }
-                      }}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
                 </div>
                 <div className="adultToolbar__row">
                   <button
@@ -2020,7 +1987,7 @@ export default function LiveTvView({
                 ? 'Noch keine Favoriten – tippe auf ☆ neben einem Sender, um ihn hier anzupinnen.'
                 : 'Keine Sender für diese Auswahl gefunden.'}
             </div>
-          ) : countryFilter === 'ADULT' && adultSubView === 'eporner' ? null : sortMode === 'category' && categoryFilter === 'ALL' && !favoritesOnly && countryFilter !== 'ADULT' ? (
+          ) : sortMode === 'category' && categoryFilter === 'ALL' && !favoritesOnly && countryFilter !== 'ADULT' ? (
             <div className="tvGuideGrouped">
               {groupedChannels.map((group) => (
                 <div key={group.category} className="tvCatSection">
@@ -2036,13 +2003,13 @@ export default function LiveTvView({
                 </div>
               ))}
             </div>
-          ) : countryFilter === 'ADULT' && adultSubView === 'eporner' ? null : (
+          ) : (
             <div className="tvGuideList">
               {filteredChannels.map((ch) => renderChannelRow(ch))}
             </div>
           )}
 
-          {countryFilter === 'ADULT' && !favoritesOnly && adultSubView !== 'live' && (
+          {countryFilter === 'ADULT' && !favoritesOnly && (
             <EpornerSection
               videos={epornerVideos}
               loading={epornerLoading}
@@ -2052,7 +2019,7 @@ export default function LiveTvView({
               query={epornerQuery}
               order={epornerOrder}
               activeCatId={epornerCatId}
-              categoryGroup={adultQuickFilter}
+              hideCategories
               adultRatings={adultRatings}
               topOnly={adultTopOnly}
               showHidden={adultShowHidden}
@@ -2063,6 +2030,7 @@ export default function LiveTvView({
                 loadEpornerVideos({ q: cat.query, order: cat.order, page: 1, append: false, cat: cat.id });
               }}
               onSearchSubmit={(q: string) => {
+                setEpornerSearchActive(q !== 'all');
                 setEpornerCatId('');
                 setEpornerQuery(q);
                 loadEpornerVideos({ q, order: epornerOrder, page: 1, append: false, cat: '' });
@@ -2077,7 +2045,6 @@ export default function LiveTvView({
               onPlayVideo={handleSelectEpornerVideo}
               onRate={(itemId, rating) => onRateAdultItem?.(itemId, rating)}
               onOpenWall={() => {
-                setWallInitialMode('eporner');
                 setWallOpen(true);
               }}
             />

@@ -1,3 +1,4 @@
+import { useSprinklePref } from '../lib/adultMix';
 import { useState } from 'react';
 import type { CustomSource } from '../model/film';
 
@@ -64,6 +65,7 @@ export default function SourcesView({
   onAddSource,
   onRemoveSource,
 }: SourcesViewProps) {
+  const [sprinkleOn, setSprinkleOn] = useSprinklePref();
   const [name, setName] = useState('');
   const [url, setUrl] = useState('');
   const [note, setNote] = useState('');
@@ -217,8 +219,20 @@ export default function SourcesView({
           </div>
         )}
       </div>
+      <div className="sourcesSprinkleRow">
+        <span>🔞 Porno-Kacheln einstreuen (normale Kacheln &amp; Filme)</span>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={sprinkleOn}
+          className={`kfSprinkleToggle ${sprinkleOn ? 'kfSprinkleToggle--on' : ''}`}
+          onClick={() => setSprinkleOn(!sprinkleOn)}
+        >
+          {sprinkleOn ? 'An' : 'Aus'}
+        </button>
+      </div>
       <footer className="sourcesVersionFooter" aria-label="App-Version">
-        KinoFlow · v22
+        KinoFlow · v23
       </footer>
     </section>
   );

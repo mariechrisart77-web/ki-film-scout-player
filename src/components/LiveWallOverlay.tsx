@@ -4,6 +4,16 @@ import Hls from 'hls.js';
 import type { AdultRating, EpornerVideo, LiveChannel } from '../model/liveTv';
 import useWallPreviews from './useWallPreviews';
 import { AnimatedEpornerThumb, epornerRatingKey } from './EpornerSection';
+import useDualWall from './useDualWall';
+import {
+  adultTileToWallItem,
+  buildAdultMixFeed,
+  buildSprinklePool,
+  isAdultChannelLike,
+  sprinkleAdult,
+  type MixClip,
+  type WallItem,
+} from '../lib/adultMix';
 
 interface LiveWallOverlayProps {
   channels: LiveChannel[];
@@ -181,6 +191,7 @@ const LiveWallTile = memo(function LiveWallTile({
     <div
       ref={tileRef}
       data-wall-id={channel.id}
+      data-adult-kind={channel.country === 'ADULT' || channel.category.includes('18+') ? 'live' : undefined}
       role="button"
       tabIndex={0}
       className={`kfWallTile ${isCurrent ? 'kfWallTile--current' : ''} ${rating === 'up' ? 'kfWallTile--top' : ''}`}
@@ -230,6 +241,9 @@ const LiveWallTile = memo(function LiveWallTile({
         </div>
       )}
 
+      {(channel.country === 'ADULT' || channel.category.includes('18+')) && (
+        <span className="kfWallTile__adultBadge" aria-label="18+">🔞</span>
+      )}
       <div className="kfWallTile__topBadges">
         {rating === 'up' && <span className="kfWallTile__topTag">👍</span>}
         {isFavorite && <span className="kfWallTile__fav">★</span>}
@@ -272,6 +286,103 @@ const LiveWallTile = memo(function LiveWallTile({
   );
 });
 
+
+export interface AdultPlayRequest {
+  kind: 'live' | 'clip';
+  channel?: LiveChannel;
+  video?: EpornerVideo;
+  nonce: number;
+}
+
+interface LiveWallOverlayProps {
+  channels: LiveChannel[];
+  favoriteChannels: LiveChannel[];
+  currentChannelId?: string;
+  prioritizeFiltered?: boolean;
+  titleOverride?: string;
+  isAdultMode?: boolean;
+  adultRatings?: Record<string, AdultRating>;
+  onRateItem?: (itemId: string, rating: AdultRating | null) => void;
+  adultChannels?: LiveChannel[];
+  mixClips?: MixClip[];
+  activeEpornerId?: string;
+  sprinkleOn?: boolean;
+  onToggleSprinkle?: (on: boolean) => void;
+  onSelectEporner?: (video: EpornerVideo) => void;
+  onSelectChannel: (channel: LiveChannel) => void;
+  onClose: () => void;
+}
+
+interface ClipTileProps {
+  video: MixClip;
+  wallId: string;
+  isCurrent: boolean;
+  animate: boolean;
+  rating?: AdultRating;
+  onRate?: (itemId: string, rating: AdultRating | null) => void;
+  onSelect: (video: EpornerVideo) => void;
+}
+
+const ClipWallTile = memo(function ClipWallTile({
+  video,
+  wallId,
+  isCurrent,
+  animate,
+  rating,
+  onRate,
+  onSelect,
+}: ClipTileProps) {
+  const key = epornerRatingKey(video.id);
+  return (
+    <div
+      data-wall-id={wallId}
+      data-adult-kind="clip"
+      role="button"
+      tabIndex={0}
+      className={`kfWallTile kfWallTile--adult kfWallTile--clip ${isCurrent ? 'kfWallTile--current' : ''} ${rating === 'up' ? 'kfWallTile--top' : ''}`}
+      onClick={() => onSelect(video)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onSelect(video);
+        }
+      }}
+      aria-label={`${video.title} abspielen`}
+    >
+      <AnimatedEpornerThumb video={video} animate={animate} />
+      <span className="kfWallTile__adultBadge" aria-label="18+">🔞</span>
+      <div className="kfWallTile__topBadges kfWallTile__topBadges--adult">
+        {rating === 'up' && <span className="kfWallTile__topTag">👍</span>}
+        {video.lengthMin && <span className="kfWallTile__durTag">{video.lengthMin}</span>}
+      </div>
+      {onRate && (
+        <div className="kfWallTile__rateBar" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className={`kfWallRateBtn ${rating === 'up' ? 'kfWallRateBtn--up' : ''}`}
+            onClick={() => onRate(key, rating === 'up' ? null : 'up')}
+            aria-label="Gut – nach oben"
+          >
+            👍
+          </button>
+          <button
+            type="button"
+            className={`kfWallRateBtn ${rating === 'down' ? 'kfWallRateBtn--down' : ''}`}
+            onClick={() => onRate(key, rating === 'down' ? null : 'down')}
+            aria-label="Ausblenden"
+          >
+            👎
+          </button>
+        </div>
+      )}
+      <div className="kfWallTile__footer">
+        <span className="kfWallTile__flag">🎬</span>
+        <span className="kfWallTile__name">{video.title}</span>
+      </div>
+    </div>
+  );
+});
+
 export default function LiveWallOverlay({
   channels,
   favoriteChannels,
@@ -281,92 +392,84 @@ export default function LiveWallOverlay({
   isAdultMode = false,
   adultRatings = {},
   onRateItem,
-  epornerVideos = [],
+  adultChannels = [],
+  mixClips = [],
   activeEpornerId,
-  initialWallMode = 'live',
+  sprinkleOn = true,
+  onToggleSprinkle,
   onSelectEporner,
   onSelectChannel,
   onClose,
 }: LiveWallOverlayProps) {
   const [gridRoot, setGridRoot] = useState<HTMLDivElement | null>(null);
-  const [wallMode, setWallMode] = useState<'live' | 'eporner'>(
-    isAdultMode ? initialWallMode : 'live'
-  );
+  const [mode, setMode] = useState<'normal' | 'adult'>(isAdultMode ? 'adult' : 'normal');
   const [topOnly, setTopOnly] = useState(false);
+
+  useDualWall(true, '.liveStickyShell');
 
   const favIdSet = useMemo(
     () => new Set(favoriteChannels.map((c) => c.id)),
     [favoriteChannels]
   );
 
-  const orderedPool = useMemo(() => {
+  // Normale Sender ohne 18+ (die kommen nur eingestreut oder im 18+-Modus)
+  const normalPool = useMemo(() => {
     const seen = new Set<string>();
     const out: LiveChannel[] = [];
-    if (!prioritizeFiltered && !isAdultMode) {
+    if (!prioritizeFiltered) {
       for (const ch of favoriteChannels) {
-        if (!seen.has(ch.id)) {
+        if (!seen.has(ch.id) && !isAdultChannelLike(ch)) {
           seen.add(ch.id);
           out.push(ch);
         }
       }
     }
     for (const ch of channels) {
-      if (!seen.has(ch.id)) {
+      if (!seen.has(ch.id) && !isAdultChannelLike(ch)) {
         seen.add(ch.id);
         out.push(ch);
       }
     }
-    if (!isAdultMode) return out;
-    const filtered = out.filter((ch) => {
-      const r = adultRatings[ch.id];
-      if (r === 'down') return false;
-      if (topOnly && r !== 'up') return false;
-      return true;
-    });
-    return [...filtered].sort((a, b) => {
-      const ra = adultRatings[a.id] === 'up' ? 0 : 1;
-      const rb = adultRatings[b.id] === 'up' ? 0 : 1;
-      return ra - rb;
-    });
-  }, [favoriteChannels, channels, prioritizeFiltered, isAdultMode, adultRatings, topOnly]);
+    return out;
+  }, [favoriteChannels, channels, prioritizeFiltered]);
 
-  const orderedEporner = useMemo(() => {
-    const filtered = epornerVideos.filter((v) => {
-      const r = adultRatings[epornerRatingKey(v.id)];
-      if (r === 'down') return false;
-      if (topOnly && r !== 'up') return false;
-      return true;
-    });
-    return [...filtered].sort((a, b) => {
-      const ra = adultRatings[epornerRatingKey(a.id)] === 'up' ? 0 : 1;
-      const rb = adultRatings[epornerRatingKey(b.id)] === 'up' ? 0 : 1;
-      return ra - rb;
-    });
-  }, [epornerVideos, adultRatings, topOnly]);
+  const adultFeed = useMemo(
+    () => buildAdultMixFeed(adultChannels, mixClips, adultRatings, { topOnly }),
+    [adultChannels, mixClips, adultRatings, topOnly]
+  );
+
+  const sprinklePool = useMemo(
+    () => buildSprinklePool(adultChannels, mixClips, adultRatings),
+    [adultChannels, mixClips, adultRatings]
+  );
+
+  const items: WallItem[] = useMemo(() => {
+    if (mode === 'adult') return adultFeed.map(adultTileToWallItem);
+    const base = normalPool.map<WallItem>((ch) => ({ kind: 'channel', key: ch.id, channel: ch }));
+    if (!sprinkleOn || sprinklePool.length === 0) return base;
+    return sprinkleAdult(normalPool, sprinklePool, (ch) => ({ kind: 'channel', key: ch.id, channel: ch }));
+  }, [mode, adultFeed, normalPool, sprinkleOn, sprinklePool]);
 
   const itemsKey = useMemo(
-    () =>
-      wallMode === 'eporner'
-        ? JSON.stringify(orderedEporner.map((v) => v.id))
-        : JSON.stringify(orderedPool.map((ch) => ch.id)),
-    [wallMode, orderedPool, orderedEporner]
+    () => mode + '|' + (sprinkleOn ? '1' : '0') + '|' + JSON.stringify(items.map((it) => it.key)),
+    [mode, sprinkleOn, items]
   );
   const activePreviews = useWallPreviews(gridRoot, itemsKey);
 
+  // v23: Tippen wechselt den Hauptstream, die Wand bleibt offen.
   const selectChannel = (ch: LiveChannel) => {
     onSelectChannel(ch);
-    onClose();
   };
 
   const selectEporner = (v: EpornerVideo) => {
     if (onSelectEporner) onSelectEporner(v);
-    onClose();
   };
 
+  const adultCount = items.filter((it) => it.kind !== 'channel').length;
   const subtitle =
-    wallMode === 'eporner'
-      ? `${orderedEporner.length} Clips · laufende Vorschau · tippen zum Abspielen`
-      : `${orderedPool.length} Sender · stumm · zum Scrollen wischen`;
+    mode === 'adult'
+      ? `${items.length} gemischt · Live + Clips · oben läuft dein Stream weiter`
+      : `${normalPool.length} Sender${sprinkleOn && adultCount > 0 ? ` · ${adultCount} × 🔞 eingestreut` : ''} · oben läuft dein Stream weiter`;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -378,20 +481,35 @@ export default function LiveWallOverlay({
 
   const overlay = (
     <div
-      className="kfWallOverlay"
+      className="kfWallOverlay kfWallOverlay--dual"
       role="dialog"
-      aria-modal="true"
+      aria-modal="false"
       aria-label="Live-Kacheln"
-      onClick={onClose}
     >
       <div className="kfWallSheet kfWallSheet--scroll" onClick={(e) => e.stopPropagation()}>
         <header className="kfWallHeader">
-          <div className="kfWallHeader__titleWrap">
-            <h2 className="kfWallHeader__title">{titleOverride || '▦ Live-Kacheln'}</h2>
-            <span className="kfWallHeader__sub">{subtitle}</span>
+          <div className="kfWallSwitch" role="tablist" aria-label="Normal oder 18+">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'normal'}
+              className={`kfWallSwitch__btn ${mode === 'normal' ? 'kfWallSwitch__btn--active' : ''}`}
+              onClick={() => setMode('normal')}
+            >
+              Normal
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'adult'}
+              className={`kfWallSwitch__btn kfWallSwitch__btn--adult ${mode === 'adult' ? 'kfWallSwitch__btn--active' : ''}`}
+              onClick={() => setMode('adult')}
+            >
+              🔞 18+
+            </button>
           </div>
           <div className="kfWallHeader__actions">
-            {isAdultMode && (
+            {mode === 'adult' && (
               <button
                 type="button"
                 className={`kfWallBtn ${topOnly ? 'kfWallBtn--active' : ''}`}
@@ -411,105 +529,63 @@ export default function LiveWallOverlay({
             </button>
           </div>
         </header>
-
-        {isAdultMode && epornerVideos.length > 0 && (
-          <div className="kfWallModeBar" role="tablist" aria-label="18+ Kachelmodus">
+        <div className="kfWallSubRow">
+          <span className="kfWallHeader__sub">{titleOverride && mode === 'normal' && !titleOverride.includes('18+') ? titleOverride + ' · ' : ''}{subtitle}</span>
+          {mode === 'normal' && onToggleSprinkle && (
             <button
               type="button"
-              role="tab"
-              aria-selected={wallMode === 'live'}
-              className={`kfWallModeBtn ${wallMode === 'live' ? 'kfWallModeBtn--active' : ''}`}
-              onClick={() => setWallMode('live')}
+              role="switch"
+              aria-checked={sprinkleOn}
+              className={`kfSprinkleToggle ${sprinkleOn ? 'kfSprinkleToggle--on' : ''}`}
+              onClick={() => onToggleSprinkle(!sprinkleOn)}
+              title="Porno-Kacheln in der normalen Ansicht einstreuen"
             >
-              🔴 Live-Sender ({orderedPool.length})
+              🔞 Porno-Kacheln einstreuen: {sprinkleOn ? 'An' : 'Aus'}
             </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={wallMode === 'eporner'}
-              className={`kfWallModeBtn ${wallMode === 'eporner' ? 'kfWallModeBtn--active' : ''}`}
-              onClick={() => setWallMode('eporner')}
-            >
-              🎬 Eporner Clips ({orderedEporner.length})
-            </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        <div className="kfWallGrid kfWallGrid--scroll" ref={setGridRoot}>
-          {wallMode === 'eporner'
-            ? orderedEporner.map((v) => {
-                const key = epornerRatingKey(v.id);
-                const r = adultRatings[key];
-                return (
-                  <div
-                    key={v.id}
-                    data-wall-id={v.id}
-                    role="button"
-                    tabIndex={0}
-                    className={`kfWallTile ${activeEpornerId === v.id ? 'kfWallTile--current' : ''} ${r === 'up' ? 'kfWallTile--top' : ''}`}
-                    onClick={() => selectEporner(v)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        selectEporner(v);
-                      }
-                    }}
-                    aria-label={`${v.title} abspielen`}
-                  >
-                    <AnimatedEpornerThumb video={v} animate={activePreviews.has(v.id)} />
-                    <div className="kfWallTile__topBadges">
-                      {r === 'up' && <span className="kfWallTile__topTag">👍</span>}
-                      {v.lengthMin && <span className="kfWallTile__durTag">{v.lengthMin}</span>}
-                    </div>
-                    {onRateItem && (
-                      <div
-                        className="kfWallTile__rateBar"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          className={`kfWallRateBtn ${r === 'up' ? 'kfWallRateBtn--up' : ''}`}
-                          onClick={() => onRateItem(key, r === 'up' ? null : 'up')}
-                          aria-label="Gut – nach oben"
-                        >
-                          👍
-                        </button>
-                        <button
-                          type="button"
-                          className={`kfWallRateBtn ${r === 'down' ? 'kfWallRateBtn--down' : ''}`}
-                          onClick={() => onRateItem(key, r === 'down' ? null : 'down')}
-                          aria-label="Ausblenden"
-                        >
-                          👎
-                        </button>
-                      </div>
-                    )}
-                    <div className="kfWallTile__footer">
-                      <span className="kfWallTile__flag">🎬</span>
-                      <span className="kfWallTile__name">{v.title}</span>
-                    </div>
-                  </div>
-                );
-              })
-            : orderedPool.map((ch) => (
-                <LiveWallTile
-                  key={ch.id}
-                  channel={ch}
-                  visible={activePreviews.has(ch.id)}
-                  isCurrent={ch.id === currentChannelId}
-                  isFavorite={favIdSet.has(ch.id)}
-                  rating={adultRatings[ch.id]}
-                  showRatingControls={isAdultMode || ch.country === 'ADULT' || ch.category.includes('18+')}
+        <div className="kfWallGrid kfWallGrid--scroll" ref={setGridRoot} data-wall-mode={mode}>
+          {items.map((it) => {
+            if (it.kind === 'clip') {
+              return (
+                <ClipWallTile
+                  key={it.key}
+                  wallId={it.video.id}
+                  video={it.video}
+                  animate={activePreviews.has(it.video.id)}
+                  isCurrent={activeEpornerId === it.video.id}
+                  rating={adultRatings[epornerRatingKey(it.video.id)]}
                   onRate={onRateItem}
-                  onSelect={selectChannel}
+                  onSelect={selectEporner}
                 />
-              ))}
+              );
+            }
+            const ch = it.channel;
+            const adult = it.kind === 'adultLive';
+            return (
+              <LiveWallTile
+                key={it.key}
+                channel={ch}
+                visible={activePreviews.has(ch.id)}
+                isCurrent={ch.id === currentChannelId}
+                isFavorite={favIdSet.has(ch.id)}
+                rating={adultRatings[ch.id]}
+                showRatingControls={adult || mode === 'adult'}
+                onRate={onRateItem}
+                onSelect={selectChannel}
+              />
+            );
+          })}
+          {items.length === 0 && (
+            <div className="kfWallEmpty">
+              {mode === 'adult' ? (topOnly ? 'Noch nichts mit 👍 markiert.' : 'Lade 18+ Kacheln…') : 'Keine Sender.'}
+            </div>
+          )}
         </div>
 
         <footer className="kfWallFooter">
-          {wallMode === 'eporner'
-            ? 'Laufende Vorschau · Tipp auf Kachel = Direkt im Player · 👍 nach oben · 👎 ausblenden'
-            : 'Live stumm · Tipp auf Kachel = Vollbild mit Ton'}
+          Tipp auf Kachel = oben abspielen · Wand bleibt offen · 👍 nach oben · 👎 ausblenden
         </footer>
       </div>
     </div>

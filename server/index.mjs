@@ -24,6 +24,7 @@ import {
   searchEpornerVideos,
   resolveEpornerVideo,
   proxyEpornerStream,
+  getEpornerMix,
 } from './nsfw.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1106,6 +1107,14 @@ app.get('/api/live-tv/hls-proxy', async (req, res) => {
   } catch (err) {
     console.error('HLS proxy error:', err?.message || err);
     return res.status(502).type('text/plain').send('HLS proxy error');
+  }
+});
+
+app.get('/api/nsfw/mix', async (_req, res) => {
+  try {
+    return res.json(await getEpornerMix());
+  } catch (err) {
+    return res.status(502).json({ ok: false, error: err?.message || 'Mix fehlgeschlagen', videos: [] });
   }
 });
 

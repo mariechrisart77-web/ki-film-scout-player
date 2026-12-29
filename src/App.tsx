@@ -57,6 +57,17 @@ import Thumb from './components/Thumb';
 import FilmDetail from './components/FilmDetail';
 import FilmWallOverlay from './components/FilmWallOverlay';
 import LiveTvView from './components/LiveTvView';
+import { AdultMixCard } from './components/AdultMixCards';
+import type { AdultPlayRequest } from './components/LiveWallOverlay';
+import type { EpornerVideo, LiveChannel } from './model/liveTv';
+import {
+  buildSprinklePool,
+  epornerKey,
+  useAdultChannels,
+  useAdultMix,
+  useSprinklePref,
+  type AdultTileItem,
+} from './lib/adultMix';
 import ZappingView, { type ZapSourceMix } from './components/ZappingView';
 import SourcesView from './components/SourcesView';
 
@@ -170,6 +181,15 @@ export default function App() {
   const [sources, setSources] = useState<CustomSource[]>(() => loadLocalSources());
   const [favoriteChannels, setFavoriteChannels] = useState<string[]>(() => loadLocalFavoriteChannels());
   const [adultRatings, setAdultRatings] = useState<Record<string, AdultRatingValue>>(() => loadLocalAdultRatings());
+  // v23: Porno-Kacheln in den normalen Film-Regalen + Wiedergabe im Live-Player
+  const [sprinkleOn] = useSprinklePref();
+  const adultMixClips = useAdultMix(true);
+  const adultLiveChannels = useAdultChannels(true);
+  const [adultPlayRequest, setAdultPlayRequest] = useState<AdultPlayRequest | null>(null);
+  const adultSprinklePool = useMemo(
+    () => buildSprinklePool(adultLiveChannels, adultMixClips, adultRatings),
+    [adultLiveChannels, adultMixClips, adultRatings]
+  );
   const [playbackProgress, setPlaybackProgress] = useState<Record<string, PlaybackProgressEntry>>(() => loadLocalPlaybackProgress());
   const [miniOwnerTab, setMiniOwnerTab] = useState<MiniOwnerTab>(null);
   const [forceInlineSignal, setForceInlineSignal] = useState(0); void setForceInlineSignal;
@@ -591,6 +611,91 @@ export default function App() {
     return shelves;
   }, [films]);
 
+  const renderShelfFilm = (shelfId: string, film: Film) => {
+                        const prog = playbackProgress[film.id];
+                        const hasRes = isResumableProgress(prog);
+                        const pct = hasRes ? progressPercent(prog) : 0;
+                        const langTag =
+                          film.audioTracks.filter((t) => t === 'DE' || t === 'ES').join('·') ||
+                          film.language.slice(0, 2).toUpperCase();
+                        const isWatched = watchedIds.includes(film.id);
+                        return (
+                          <button
+                            key={`${shelfId}-${film.id}`}
+                            type="button"
+                            className={`kfShelfCard ${isWatched ? 'kfShelfCard--watched' : ''}`}
+                            onClick={() => handleSelectFilm(film, false)}
+                          >
+                            <div className="kfShelfCard__thumbWrap">
+                              <Thumb film={film} className="kfShelfCard__thumb" />
+                              <div className="kfShelfCard__badges">
+                                {film.adult && <span className="kfShelfBadge kfShelfBadge--adult">18+</span>}
+                                <span className="kfShelfBadge">{langTag}</span>
+                              </div>
+                              {film.duration && (
+                                <span className="kfShelfCard__dur">{film.duration}</span>
+                              )}
+                              {hasRes && (
+                                <span className="resumeBarTrack" aria-hidden="true">
+                                  <span className="resumeBarFill" style={{ width: `${pct}%` }} />
+                                </span>
+                              )}
+                            </div>
+                            <span className="kfShelfCard__title">{film.title}</span>
+                            <span className="kfShelfCard__meta">
+                              {film.year} · {film.creator}
+                            </span>
+                          </button>);
+  };
+
+  const renderGridFilm = (film: Film) => {
+                      const sInfo = extractSeriesInfo(film);
+                      const sGroup = sInfo ? seriesMap.get(sInfo.seriesKey) : undefined;
+                      return (
+                        <FilmCard
+                          key={film.id}
+                          film={film}
+                          feedback={feedbackMap[film.id]}
+                          watched={watchedIds.includes(film.id)}
+                          saved={watchlistIds.includes(film.id)}
+                          progress={playbackProgress[film.id]}
+                          seriesCount={
+                            sGroup && sGroup.items.length >= 2 ? sGroup.items.length : undefined
+                          }
+                          onSelect={(f) => handleSelectFilm(f, false)}
+                          onToggleWatched={handleToggleWatched}
+                          onToggleWatchlist={handleToggleWatchlist}
+                        />);
+  };
+
+  const playAdultFromFilms = (req: { kind: 'live'; channel: LiveChannel } | { kind: 'clip'; video: EpornerVideo }) => {
+    setFilmWallOpen(false);
+    setAdultPlayRequest((prev) => ({ ...req, nonce: (prev?.nonce || 0) + 1 }));
+    setActiveTab('live-tv');
+    window.history.replaceState(null, '', '#live-tv');
+    window.scrollTo({ top: 0 });
+  };
+
+  type ShelfEntry = { kind: 'film'; film: Film } | { kind: 'adult'; item: AdultTileItem; slot: number };
+  const shelfEntries = (shelfId: string, items: Film[]): ShelfEntry[] => {
+    const out: ShelfEntry[] = items.map((film) => ({ kind: 'film', film }));
+    if (!sprinkleOn || adultSprinklePool.length === 0 || shelfId === 'adult' || adultMode === 'only') return out;
+    const offset = shelfId.split('').reduce((a, c) => a + c.charCodeAt(0), 0) % adultSprinklePool.length;
+    const mixed: ShelfEntry[] = [];
+    let n = 0;
+    let slot = 0;
+    items.forEach((film, i) => {
+      mixed.push({ kind: 'film', film });
+      n++;
+      if (n === 4 && i < items.length - 1) {
+        mixed.push({ kind: 'adult', item: adultSprinklePool[(offset + slot) % adultSprinklePool.length], slot });
+        slot++;
+        n = 0;
+      }
+    });
+    return mixed;
+  };
+
   const resetFilmFilters = useCallback(() => {
     setSearch('');
     setGenreFilter('Alle');
@@ -957,6 +1062,7 @@ export default function App() {
             onSaveProgress={handleSaveProgress}
             onClearProgress={handleClearProgress}
             openWallSignal={liveWallSignal}
+            adultPlayRequest={adultPlayRequest}
           />
         )}
 
@@ -1177,43 +1283,17 @@ export default function App() {
                       <span className="kfShelfSection__count">{shelf.items.length}</span>
                     </div>
                     <div className="kfShelfRow">
-                      {shelf.items.map((film) => {
-                        const prog = playbackProgress[film.id];
-                        const hasRes = isResumableProgress(prog);
-                        const pct = hasRes ? progressPercent(prog) : 0;
-                        const langTag =
-                          film.audioTracks.filter((t) => t === 'DE' || t === 'ES').join('·') ||
-                          film.language.slice(0, 2).toUpperCase();
-                        const isWatched = watchedIds.includes(film.id);
-                        return (
-                          <button
-                            key={`${shelf.id}-${film.id}`}
-                            type="button"
-                            className={`kfShelfCard ${isWatched ? 'kfShelfCard--watched' : ''}`}
-                            onClick={() => handleSelectFilm(film, false)}
-                          >
-                            <div className="kfShelfCard__thumbWrap">
-                              <Thumb film={film} className="kfShelfCard__thumb" />
-                              <div className="kfShelfCard__badges">
-                                {film.adult && <span className="kfShelfBadge kfShelfBadge--adult">18+</span>}
-                                <span className="kfShelfBadge">{langTag}</span>
-                              </div>
-                              {film.duration && (
-                                <span className="kfShelfCard__dur">{film.duration}</span>
-                              )}
-                              {hasRes && (
-                                <span className="resumeBarTrack" aria-hidden="true">
-                                  <span className="resumeBarFill" style={{ width: `${pct}%` }} />
-                                </span>
-                              )}
-                            </div>
-                            <span className="kfShelfCard__title">{film.title}</span>
-                            <span className="kfShelfCard__meta">
-                              {film.year} · {film.creator}
-                            </span>
-                          </button>
-                        );
-                      })}
+                      {shelfEntries(shelf.id, shelf.items).map((entry) => entry.kind === 'adult' ? (
+                        <AdultMixCard
+                          key={shelf.id + '-' + entry.item.key + '-' + entry.slot}
+                          item={entry.item}
+                          variant="shelf"
+                          rating={adultRatings[entry.item.kind === 'live' ? entry.item.key : epornerKey(entry.item.video.id)]}
+                          onRate={handleRateAdultItem}
+                          onPlayLive={(ch) => playAdultFromFilms({ kind: 'live', channel: ch })}
+                          onPlayClip={(v) => playAdultFromFilms({ kind: 'clip', video: v })}
+                        />
+                      ) : entry.kind === 'film' ? renderShelfFilm(shelf.id, entry.film) : null)}
                     </div>
                   </section>
                 ))}
@@ -1251,26 +1331,17 @@ export default function App() {
                   </div>
                 ) : (
                   <section className="filmGrid" aria-label="Filmliste">
-                    {filteredFilms.map((film) => {
-                      const sInfo = extractSeriesInfo(film);
-                      const sGroup = sInfo ? seriesMap.get(sInfo.seriesKey) : undefined;
-                      return (
-                        <FilmCard
-                          key={film.id}
-                          film={film}
-                          feedback={feedbackMap[film.id]}
-                          watched={watchedIds.includes(film.id)}
-                          saved={watchlistIds.includes(film.id)}
-                          progress={playbackProgress[film.id]}
-                          seriesCount={
-                            sGroup && sGroup.items.length >= 2 ? sGroup.items.length : undefined
-                          }
-                          onSelect={(f) => handleSelectFilm(f, false)}
-                          onToggleWatched={handleToggleWatched}
-                          onToggleWatchlist={handleToggleWatchlist}
-                        />
-                      );
-                    })}
+                    {shelfEntries('grid', filteredFilms).map((entry) => entry.kind === 'adult' ? (
+                      <AdultMixCard
+                        key={'grid-' + entry.item.key + '-' + entry.slot}
+                        item={entry.item}
+                        variant="grid"
+                        rating={adultRatings[entry.item.kind === 'live' ? entry.item.key : epornerKey(entry.item.video.id)]}
+                        onRate={handleRateAdultItem}
+                        onPlayLive={(ch) => playAdultFromFilms({ kind: 'live', channel: ch })}
+                        onPlayClip={(v) => playAdultFromFilms({ kind: 'clip', video: v })}
+                      />
+                    ) : entry.kind === 'film' ? renderGridFilm(entry.film) : null)}
                   </section>
                 )}
               </>
@@ -1489,6 +1560,10 @@ export default function App() {
           }
           onSelectFilm={(film) => handleSelectFilm(film, true)}
           onClose={() => setFilmWallOpen(false)}
+          adultRatings={adultRatings}
+          onRateItem={handleRateAdultItem}
+          onPlayAdultLive={(ch) => playAdultFromFilms({ kind: 'live', channel: ch })}
+          onPlayAdultClip={(v) => playAdultFromFilms({ kind: 'clip', video: v })}
         />
       )}
     </div>
