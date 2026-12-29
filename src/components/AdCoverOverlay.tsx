@@ -261,8 +261,6 @@ export default function AdCoverOverlay({
             octx.fillStyle = g;
             octx.fillRect(-1, -1, 2, 2);
             octx.restore();
-            octx.fillStyle = g;
-            octx.fillRect(0, 0, ow, oh);
             octx.globalCompositeOperation = 'source-over';
             ctx.drawImage(scratch, dx, dy);
           }
