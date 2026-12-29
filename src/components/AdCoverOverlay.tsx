@@ -245,7 +245,7 @@ export default function AdCoverOverlay({
             octx.globalCompositeOperation = 'source-over';
             octx.clearRect(0, 0, ow, oh);
             octx.save();
-            octx.filter = 'blur(' + Math.max(3, 9 * dpr).toFixed(1) + 'px)';
+            octx.filter = 'blur(' + Math.max(6, 20 * dpr).toFixed(1) + 'px)';
             octx.drawImage(video, (r.x / 100) * vw, (r.y / 100) * vh, (r.w / 100) * vw, (r.h / 100) * vh, 0, 0, ow, oh);
             octx.restore();
             octx.globalCompositeOperation = 'destination-in';
