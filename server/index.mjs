@@ -25,6 +25,7 @@ import {
   resolveEpornerVideo,
   proxyEpornerStream,
   getEpornerMix,
+  prewarmEpornerMix,
 } from './nsfw.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -1110,9 +1111,23 @@ app.get('/api/live-tv/hls-proxy', async (req, res) => {
   }
 });
 
-app.get('/api/nsfw/mix', async (_req, res) => {
+let mixJsonCache = { data: null, json: '', gz: null };
+app.get('/api/nsfw/mix', async (req, res) => {
   try {
-    return res.json(await getEpornerMix());
+    const data = await getEpornerMix();
+    if (mixJsonCache.data !== data) {
+      const json = JSON.stringify(data);
+      mixJsonCache = { data, json, gz: zlib.gzipSync(json, { level: 6 }) };
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Vary', 'Accept-Encoding');
+    const acceptsGzip = /(?:^|,)\s*gzip\s*(?:,|$)/i.test(String(req.headers['accept-encoding'] || ''));
+    if (acceptsGzip && mixJsonCache.gz) {
+      res.setHeader('Content-Encoding', 'gzip');
+      return res.send(mixJsonCache.gz);
+    }
+    return res.send(mixJsonCache.json);
   } catch (err) {
     return res.status(502).json({ ok: false, error: err?.message || 'Mix fehlgeschlagen', videos: [] });
   }
@@ -1540,4 +1555,5 @@ const port = Number(process.env.PORT) || 3000;
 app.listen(port, '0.0.0.0', () => {
   console.log(`KinoFlow running on http://0.0.0.0:${port}`);
   startPlutoDvr();
+  prewarmEpornerMix();
 });

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import type { AdultRating, EpornerVideo, LiveChannel } from '../model/liveTv';
 import useWallPreviews from './useWallPreviews';
+import { usePreviewsAllowed } from '../lib/mainPlayback';
 import { AnimatedEpornerThumb, epornerRatingKey } from './EpornerSection';
 import useDualWall from './useDualWall';
 import {
@@ -455,6 +456,7 @@ export default function LiveWallOverlay({
     [mode, sprinkleOn, items]
   );
   const activePreviews = useWallPreviews(gridRoot, itemsKey);
+  const previewsAllowed = usePreviewsAllowed();
 
   // v23: Tippen wechselt den Hauptstream, die Wand bleibt offen.
   const selectChannel = (ch: LiveChannel) => {
@@ -567,7 +569,7 @@ export default function LiveWallOverlay({
               <LiveWallTile
                 key={it.key}
                 channel={ch}
-                visible={activePreviews.has(ch.id)}
+                visible={previewsAllowed && activePreviews.has(ch.id)}
                 isCurrent={ch.id === currentChannelId}
                 isFavorite={favIdSet.has(ch.id)}
                 rating={adultRatings[ch.id]}

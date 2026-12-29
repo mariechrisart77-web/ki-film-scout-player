@@ -65,6 +65,8 @@ import {
   epornerKey,
   useAdultChannels,
   useAdultMix,
+  useAdultReady,
+
   useSprinklePref,
   type AdultTileItem,
 } from './lib/adultMix';
@@ -183,8 +185,9 @@ export default function App() {
   const [adultRatings, setAdultRatings] = useState<Record<string, AdultRatingValue>>(() => loadLocalAdultRatings());
   // v23: Porno-Kacheln in den normalen Film-Regalen + Wiedergabe im Live-Player
   const [sprinkleOn] = useSprinklePref();
-  const adultMixClips = useAdultMix(true);
-  const adultLiveChannels = useAdultChannels(true);
+  const adultReady = useAdultReady();
+  const adultMixClips = useAdultMix(sprinkleOn && adultReady);
+  const adultLiveChannels = useAdultChannels(sprinkleOn && adultReady);
   const [adultPlayRequest, setAdultPlayRequest] = useState<AdultPlayRequest | null>(null);
   const adultSprinklePool = useMemo(
     () => buildSprinklePool(adultLiveChannels, adultMixClips, adultRatings),

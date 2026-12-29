@@ -146,7 +146,7 @@ export default function HlsPlayer({
       <video
         ref={videoRef}
         className="livePlayerCard__video"
-        controls
+        controls={false}
         playsInline
         autoPlay
       />

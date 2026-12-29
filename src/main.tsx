@@ -5,8 +5,10 @@ import App from './App.tsx';
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   let reloading = false;
+  // v24: Beim allerersten Besuch (noch kein Controller) kein Neuladen, nur bei Updates.
+  const hadController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (reloading) return;
+    if (reloading || !hadController) return;
     reloading = true;
     window.location.reload();
   });

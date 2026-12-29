@@ -28,3 +28,6 @@ coverage/*
 
 # Local Claude Code settings
 .claude/
+
+# v24: Server-Plattencache fuer den 18+-Mix
+data/nsfw-mix-cache.json

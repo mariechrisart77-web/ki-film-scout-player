@@ -232,7 +232,7 @@ export default function SourcesView({
         </button>
       </div>
       <footer className="sourcesVersionFooter" aria-label="App-Version">
-        KinoFlow · v23
+        KinoFlow · v24
       </footer>
     </section>
   );

@@ -1,3 +1,4 @@
+import TapControls from './TapControls';
 import { useEffect, useRef, useState } from 'react';
 import type { EpornerVideo } from '../model/liveTv';
 
@@ -86,26 +87,13 @@ export default function EpornerPlayer({ video, paused = false }: EpornerPlayerPr
           className="epornerStage__video"
           src={src}
           poster={video.thumb || undefined}
-          controls
+          controls={false}
           playsInline
           autoPlay
           preload="metadata"
           onError={() => setMode('embed')}
         />
-        {qualities.length > 1 && (
-          <div className="epornerStage__qualityBar">
-            {qualities.slice(0, 4).map((q) => (
-              <button
-                key={q}
-                type="button"
-                className={`epornerStage__qBtn ${q === quality ? 'epornerStage__qBtn--active' : ''}`}
-                onClick={() => setQuality(q)}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        )}
+        <TapControls videoRef={videoRef} qualities={qualities} quality={quality} onQuality={setQuality} />
       </div>
     );
   }

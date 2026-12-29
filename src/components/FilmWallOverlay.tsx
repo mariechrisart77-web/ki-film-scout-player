@@ -1,3 +1,4 @@
+import { usePreviewsAllowed } from '../lib/mainPlayback';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Film } from '../model/film';
@@ -14,6 +15,7 @@ import {
   useAdultChannels,
   useAdultMix,
   useSprinklePref,
+  releaseAdultLoad,
 } from '../lib/adultMix';
 
 export type FilmWallFilter = 'ALL' | 'ADULT' | 'ES' | 'DE';
@@ -49,11 +51,16 @@ export default function FilmWallOverlay({
     initialFilter === 'ES' ? 'ES' : initialFilter === 'DE' ? 'DE' : 'ALL'
   );
   const [gridRoot, setGridRoot] = useState<HTMLDivElement | null>(null);
+  const previewsAllowed = usePreviewsAllowed();
   const [sprinkleOn, setSprinkleOn] = useSprinklePref();
   const mixClips = useAdultMix(true);
   const adultChannels = useAdultChannels(true);
 
   useDualWall(true, '.detailPage .playerStage');
+
+  useEffect(() => {
+    releaseAdultLoad();
+  }, []);
 
   const normalFilms = useMemo(() => {
     let pool = films.filter((f) => !f.adult);
@@ -256,7 +263,7 @@ export default function FilmWallOverlay({
                     onClick={() => onPlayAdultLive?.(ch)}
                     aria-label={ch.name + ' abspielen'}
                   >
-                    <AdultLiveThumb channel={ch} active={activeLive.has(it.key)} />
+                    <AdultLiveThumb channel={ch} active={previewsAllowed && activeLive.has(it.key)} />
                     <span className="kfWallTile__adultBadge" aria-label="18+">🔞</span>
                     {r === 'up' && (
                       <div className="kfWallTile__topBadges kfWallTile__topBadges--adult">

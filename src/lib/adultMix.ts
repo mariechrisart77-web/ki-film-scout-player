@@ -73,6 +73,64 @@ export function useSprinklePref(): [boolean, (on: boolean) => void] {
   return [on, saveSprinklePref];
 }
 
+
+// ---------- v24: 18+-Daten erst nach dem Start laden ----------
+// Der gemischte 18+-Pool wird nicht mehr auf dem kritischen Startpfad geladen,
+// sondern erst, wenn der Hauptplayer laeuft (oder nach kurzer Wartezeit),
+// bzw. sofort, wenn eine Kachelwand geoeffnet wird.
+let adultReady = false;
+let adultReadyPromise: Promise<void> | null = null;
+let adultReadyResolve: (() => void) | null = null;
+let adultGateStarted = false;
+
+export function releaseAdultLoad(): void {
+  if (adultReady) return;
+  adultReady = true;
+  if (adultReadyResolve) adultReadyResolve();
+}
+
+function whenAdultReady(): Promise<void> {
+  if (adultReady) return Promise.resolve();
+  if (!adultReadyPromise) {
+    adultReadyPromise = new Promise<void>((resolve) => {
+      adultReadyResolve = resolve;
+    });
+  }
+  if (!adultGateStarted && typeof window !== 'undefined') {
+    adultGateStarted = true;
+    const onPlaying = (e: Event) => {
+      const t = e.target as HTMLVideoElement | null;
+      // Nur der Hauptplayer (mit Ton), keine stummen Kachel-Vorschauen
+      if (t && t.tagName === 'VIDEO' && !t.muted && t.classList.contains('kfPlayerStage__video')) {
+        document.removeEventListener('playing', onPlaying, true);
+        window.setTimeout(releaseAdultLoad, 300);
+      }
+    };
+    document.addEventListener('playing', onPlaying, true);
+    // Fallback (z. B. Filme-Tab ohne Autoplay)
+    const fallback = () => window.setTimeout(releaseAdultLoad, 2500);
+    if (document.readyState === 'complete') fallback();
+    else window.addEventListener('load', fallback, { once: true });
+    window.setTimeout(releaseAdultLoad, 8000);
+  }
+  return adultReadyPromise;
+}
+
+export function useAdultReady(): boolean {
+  const [ready, setReady] = useState<boolean>(adultReady);
+  useEffect(() => {
+    if (ready) return;
+    let cancelled = false;
+    whenAdultReady().then(() => {
+      if (!cancelled) setReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [ready]);
+  return ready;
+}
+
 // ---------- Gemischter Clip-Pool ----------
 let mixPromise: Promise<MixClip[]> | null = null;
 let mixCache: MixClip[] | null = null;
@@ -80,7 +138,8 @@ let mixCache: MixClip[] | null = null;
 export function fetchAdultMix(): Promise<MixClip[]> {
   if (mixCache) return Promise.resolve(mixCache);
   if (!mixPromise) {
-    mixPromise = fetch('/api/nsfw/mix')
+    mixPromise = whenAdultReady()
+      .then(() => fetch('/api/nsfw/mix'))
       .then((r) => r.json())
       .then((data) => {
         const vids: MixClip[] = Array.isArray(data?.videos) ? data.videos : [];
@@ -120,7 +179,8 @@ export function useAdultChannels(enabled = true): LiveChannel[] {
   useEffect(() => {
     if (!enabled || list.length > 0) return;
     if (!adultChannelsPromise) {
-      adultChannelsPromise = fetch('/api/live-tv/channels')
+      adultChannelsPromise = whenAdultReady()
+        .then(() => fetch('/api/live-tv/channels'))
         .then((r) => r.json())
         .then((data) => {
           const all: LiveChannel[] = Array.isArray(data?.channels) ? data.channels : [];

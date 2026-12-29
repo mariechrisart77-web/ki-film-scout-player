@@ -44,7 +44,7 @@ import RadioPlayerPanel from './RadioPlayerPanel';
 import LiveWallOverlay from './LiveWallOverlay';
 import EpornerPlayer from './EpornerPlayer';
 import EpornerSection, { epornerRatingKey } from './EpornerSection';
-import { useAdultMix, useSprinklePref } from '../lib/adultMix';
+import { useAdultMix, useSprinklePref, releaseAdultLoad } from '../lib/adultMix';
 import type { AdultPlayRequest } from './LiveWallOverlay';
 
 
@@ -287,6 +287,11 @@ export default function LiveTvView({
   const [adultShowHidden, setAdultShowHidden] = useState(false);
   const [sprinkleOn, setSprinkleOn] = useSprinklePref();
   const mixClips = useAdultMix(true);
+
+  // v24: Wer direkt 18+ oeffnet, bekommt die 18+-Daten sofort.
+  useEffect(() => {
+    if (countryFilter === 'ADULT') releaseAdultLoad();
+  }, [countryFilter]);
   const [epornerSearchActive, setEpornerSearchActive] = useState(false);
 
   // Eporner API v2 state
@@ -369,6 +374,7 @@ export default function LiveTvView({
 
   useEffect(() => {
     if (wallOpen) window.scrollTo({ top: 0 });
+    if (wallOpen) releaseAdultLoad();
   }, [wallOpen]);
 
   useEffect(() => {
@@ -951,8 +957,12 @@ export default function LiveTvView({
   );
 
   const handleStreamFatalError = useCallback(
-    (channel: LiveChannel) => {
-      setFailedChannelIds((prev) => (prev.includes(channel.id) ? prev : [...prev, channel.id]));
+    (channel: LiveChannel, reason?: string) => {
+      // v24: Eine Zeitueberschreitung (oft nur langsame Leitung) markiert den Sender nicht als ausgefallen.
+      const isTimeout = typeof reason === 'string' && reason.includes('Zeitüberschreitung');
+      if (!isTimeout) {
+        setFailedChannelIds((prev) => (prev.includes(channel.id) ? prev : [...prev, channel.id]));
+      }
       if (autoSkipStreakRef.current < 4 && remoteChannelPool.length > 1) {
         autoSkipStreakRef.current += 1;
         showToast(`„${channel.name}“ reagiert nicht – schalte automatisch weiter…`);
@@ -1481,7 +1491,7 @@ export default function LiveTvView({
               kind="hls"
               channel={nowPlaying.channel}
               title={nowPlaying.channel.name}
-              startupTimeoutMs={9000}
+              startupTimeoutMs={20000}
               controlsVisible={controlsOpen}
               controlsAsSheet
               onCloseControls={() => setControlsOpen(false)}
@@ -1489,7 +1499,7 @@ export default function LiveTvView({
               onPlaying={() => {
                 autoSkipStreakRef.current = 0;
               }}
-              onFatalError={() => handleStreamFatalError(nowPlaying.channel)}
+              onFatalError={(reason) => handleStreamFatalError(nowPlaying.channel, reason)}
               onMiniChange={onMiniChange}
               onExpandFromMini={onExpandFromMini}
               onCloseMini={() => setNowPlaying(null)}

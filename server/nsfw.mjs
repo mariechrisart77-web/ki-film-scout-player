@@ -418,11 +418,40 @@ export async function proxyEpornerStream(req, res, videoId, requestedQuality) {
 }
 
 // v23: gemischter Clip-Pool fuer die Kachelwand (Cuckold/Hotwife zuerst gewichtet, BDSM, Hardcore, Top, etwas Gay).
-let mixCache = null;
-const MIX_CACHE_TTL_MS = 15 * 60 * 1000;
+// v24: schlanke Kachel-Felder, Stale-While-Revalidate, Vorwaermen beim Start und Plattencache,
+// damit der Mix fuer Nutzer nie kalt ist.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export async function getEpornerMix() {
-  if (mixCache && Date.now() - mixCache.fetchedAt < MIX_CACHE_TTL_MS) return mixCache.data;
+let mixCache = null;
+let mixInflight = null;
+const MIX_CACHE_TTL_MS = 15 * 60 * 1000;
+const MIX_DISK_FILE = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'nsfw-mix-cache.json');
+
+// Nur Felder, die Kacheln und der Clip-Player wirklich brauchen (thumbs war ~60 % der Nutzlast).
+function slimMixVideo(v) {
+  const frames = Array.isArray(v.thumbs) ? v.thumbs.filter(Boolean) : [];
+  const pick = [];
+  if (frames.length > 0) {
+    const want = Math.min(5, frames.length);
+    for (let i = 0; i < want; i++) {
+      const f = frames[Math.round((i * (frames.length - 1)) / Math.max(1, want - 1))];
+      if (f && !pick.includes(f)) pick.push(f);
+    }
+  }
+  return {
+    id: v.id,
+    title: v.title,
+    lengthMin: v.lengthMin || '',
+    thumb: v.thumb || pick[0] || '',
+    thumbs: pick,
+    embedUrl: v.embedUrl || '',
+    mixGroup: v.mixGroup || 'all',
+  };
+}
+
+async function buildEpornerMix() {
   const plan = [
     ['cuckold', 'cuckold'],
     ['hotwife', 'cuckold'],
@@ -455,10 +484,63 @@ export async function getEpornerMix() {
       if (!v || seen.has(v.id)) continue;
       if (/lesb/i.test(v.title + ' ' + v.keywords)) continue;
       seen.add(v.id);
-      videos.push(v);
+      videos.push(slimMixVideo(v));
     }
   }
-  const data = { ok: true, count: videos.length, videos };
-  if (videos.length > 0) mixCache = { fetchedAt: Date.now(), data };
-  return data;
+  return { ok: true, count: videos.length, videos };
+}
+
+function refreshEpornerMix() {
+  if (mixInflight) return mixInflight;
+  mixInflight = buildEpornerMix()
+    .then(async (data) => {
+      if (data.videos.length > 0) {
+        mixCache = { fetchedAt: Date.now(), data };
+        try {
+          await fs.writeFile(MIX_DISK_FILE, JSON.stringify(mixCache));
+        } catch {
+          // Plattencache ist optional
+        }
+      }
+      return mixCache ? mixCache.data : data;
+    })
+    .finally(() => {
+      mixInflight = null;
+    });
+  return mixInflight;
+}
+
+async function loadMixFromDisk() {
+  try {
+    const raw = JSON.parse(await fs.readFile(MIX_DISK_FILE, 'utf8'));
+    if (raw && raw.data && Array.isArray(raw.data.videos) && raw.data.videos.length > 0) {
+      mixCache = { fetchedAt: Number(raw.fetchedAt) || 0, data: raw.data };
+    }
+  } catch {
+    // kein Plattencache vorhanden
+  }
+}
+
+export async function getEpornerMix() {
+  if (mixCache) {
+    if (Date.now() - mixCache.fetchedAt >= MIX_CACHE_TTL_MS) {
+      refreshEpornerMix().catch(() => {});
+    }
+    return mixCache.data;
+  }
+  return refreshEpornerMix();
+}
+
+export async function prewarmEpornerMix() {
+  await loadMixFromDisk();
+  try {
+    await refreshEpornerMix();
+  } catch (err) {
+    console.error('Mix prewarm failed:', err?.message || err);
+  }
+  // Regelmaessig im Hintergrund auffrischen
+  const timer = setInterval(() => {
+    refreshEpornerMix().catch(() => {});
+  }, MIX_CACHE_TTL_MS);
+  if (typeof timer.unref === 'function') timer.unref();
 }

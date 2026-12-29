@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { setMainPlayerMounted, setMainPlayerPlaying, setMainPlayerBuffering } from '../lib/mainPlayback';
+import TapControls from './TapControls';
 import { createPortal } from 'react-dom';
 import Hls from 'hls.js';
 import type { LiveChannel } from '../model/liveTv';
@@ -150,6 +152,18 @@ export default function SmartPlayer({
   // HLS status
   const [hlsStatus, setHlsStatus] = useState<'loading' | 'playing' | 'error'>('loading');
   const [hlsBuffering, setHlsBuffering] = useState<boolean>(false);
+
+  // v24: Hauptplayer-Zustand fuer Kachel-Vorschauen veroeffentlichen
+  useEffect(() => {
+    if (kind !== 'hls') return;
+    setMainPlayerMounted(true);
+    return () => setMainPlayerMounted(false);
+  }, [kind]);
+  useEffect(() => {
+    if (kind !== 'hls') return;
+    setMainPlayerPlaying(hlsStatus === 'playing');
+    setMainPlayerBuffering(hlsStatus === 'loading' || (hlsBuffering && hlsStatus !== 'error'));
+  }, [kind, hlsStatus, hlsBuffering]);
   const [hlsErrorMsg, setHlsErrorMsg] = useState<string | null>(null);
   const pausedRef = useRef(paused);
   useEffect(() => {
@@ -688,6 +702,10 @@ export default function SmartPlayer({
     let cancelled = false;
     let settled = false;
     let startupTimer: number | null = null;
+    let startupRetries = 0;
+    let startupRemaining = startupTimeoutMs;
+    let startupArmedAt = 0;
+    let onStartupVisibility: (() => void) | null = null;
 
     setHlsStatus('loading');
     setHlsBuffering(true);
@@ -702,6 +720,50 @@ export default function SmartPlayer({
         window.clearTimeout(startupTimer);
         startupTimer = null;
       }
+      if (onStartupVisibility) {
+        document.removeEventListener('visibilitychange', onStartupVisibility);
+        onStartupVisibility = null;
+      }
+    };
+
+    // v24: Startzeit nur zaehlen, solange die Seite sichtbar ist
+    const armStartupTimer = () => {
+      if (startupTimer !== null) {
+        window.clearTimeout(startupTimer);
+        startupTimer = null;
+      }
+      if (cancelled || settled || document.visibilityState === 'hidden') return;
+      startupArmedAt = Date.now();
+      startupTimer = window.setTimeout(onStartupTimeout, Math.max(1000, startupRemaining));
+    };
+    const onStartupTimeout = () => {
+      startupTimer = null;
+      if (cancelled || settled || pausedRef.current) return;
+      if (document.visibilityState === 'hidden') return;
+      if (startupRetries < 1) {
+        // v24: Einmal neu versuchen, bevor ein Sender als "reagiert nicht" gilt
+        startupRetries += 1;
+        startupRemaining = startupTimeoutMs;
+        try {
+          if (hls) {
+            hls.stopLoad();
+            hls.startLoad(-1);
+          } else if (video.src) {
+            const src = video.getAttribute('src') || video.src;
+            video.src = src;
+            video.load();
+          }
+          tryPlay();
+        } catch {
+          // ignore
+        }
+        armStartupTimer();
+        return;
+      }
+      hls?.destroy();
+      hls = null;
+      hlsRef.current = null;
+      markError('Stream reagiert nicht (Zeitüberschreitung).');
     };
 
     const tryPlay = () => {
@@ -756,14 +818,19 @@ export default function SmartPlayer({
     video.addEventListener('error', onVideoError);
 
     if (startupTimeoutMs > 0) {
-      startupTimer = window.setTimeout(() => {
-        if (!cancelled && !settled && !pausedRef.current) {
-          hls?.destroy();
-          hls = null;
-          hlsRef.current = null;
-          markError('Stream reagiert nicht (Zeitüberschreitung).');
+      onStartupVisibility = () => {
+        if (document.visibilityState === 'hidden') {
+          if (startupTimer !== null) {
+            window.clearTimeout(startupTimer);
+            startupTimer = null;
+            startupRemaining -= Date.now() - startupArmedAt;
+          }
+        } else {
+          armStartupTimer();
         }
-      }, startupTimeoutMs);
+      };
+      document.addEventListener('visibilitychange', onStartupVisibility);
+      armStartupTimer();
     }
 
     // Prefer native Apple HLS on iOS/Safari FIRST (iOS 17.1+ reports Hls.isSupported()=true via ManagedMediaSource,
@@ -1268,13 +1335,14 @@ export default function SmartPlayer({
               <video
                 ref={videoRef}
                 className="kfPlayerStage__video"
-                controls
+                controls={false}
                 playsInline
                 autoPlay
                 preload="auto"
                 webkit-playsinline="true"
                 x-webkit-airplay="allow"
               />
+              {!isMini && <TapControls videoRef={videoRef} live={!isPlutoDvr} />}
               {(hlsStatus === 'loading' || hlsBuffering) && hlsStatus !== 'error' && !paused && (
                 <div className="kfPlayerStage__loadingBadge" aria-live="polite">
                   <span className="kfPlayerStage__loadingDot" />

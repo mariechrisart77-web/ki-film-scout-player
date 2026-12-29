@@ -1,3 +1,4 @@
+import { usePreviewsAllowed } from '../lib/mainPlayback';
 import { memo, useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import type { AdultRating, EpornerVideo, LiveChannel } from '../model/liveTv';
@@ -78,7 +79,8 @@ export const AdultMixCard = memo(function AdultMixCard({
 }: AdultMixCardProps) {
   const { ref, inView } = useInView<HTMLDivElement>();
   const isLive = item.kind === 'live';
-  const videoRef = useMutedHlsPreview(isLive ? item.channel.streamUrl : '', inView && isLive);
+  const previewsAllowed = usePreviewsAllowed();
+  const videoRef = useMutedHlsPreview(isLive ? item.channel.streamUrl : '', inView && isLive && previewsAllowed);
   const title = isLive ? item.channel.name : item.video.title;
   const rateKey = isLive ? item.channel.id : epornerRatingKey(item.video.id);
   const play = () => {
