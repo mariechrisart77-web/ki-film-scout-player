@@ -58,7 +58,7 @@ export interface DmaxEpgResponse {
   error?: string;
 }
 
-export type ChannelCountry = 'ES' | 'DE' | 'CUSTOM';
+export type ChannelCountry = 'ES' | 'DE' | 'ADULT' | 'CUSTOM';
 
 export interface LiveChannel {
   id: string;
@@ -124,6 +124,7 @@ export interface LiveChannelsResponse {
     total: number;
     ES: number;
     DE: number;
+    ADULT?: number;
   };
   channels: LiveChannel[];
   error?: string;
@@ -189,4 +190,28 @@ export interface RadioStationsResponse {
   count: number;
   stations: RadioStation[];
   error?: string;
+}
+
+export type AdultRating = 'up' | 'down';
+
+export interface EpornerCategory {
+  id: string;
+  label: string;
+  query: string;
+  order: string;
+}
+
+export interface EpornerVideo {
+  id: string;
+  title: string;
+  lengthSec: number;
+  lengthMin: string;
+  views: number;
+  rate: string;
+  added: string;
+  thumb: string;
+  thumbs: string[];
+  embedUrl: string;
+  url: string;
+  keywords: string;
 }

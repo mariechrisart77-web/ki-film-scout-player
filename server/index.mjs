@@ -19,6 +19,12 @@ import {
   fetchPlutoVariantPlaylist,
   startPlutoDvr,
 } from './liveTv.mjs';
+import {
+  EPORNER_CATEGORIES,
+  searchEpornerVideos,
+  resolveEpornerVideo,
+  proxyEpornerStream,
+} from './nsfw.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -123,6 +129,21 @@ function sanitizePlaybackProgress(obj) {
   return out;
 }
 
+
+function sanitizeAdultRatings(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw)) {
+    if (count >= 1000) break;
+    if (typeof k === 'string' && k.trim() && (v === 'up' || v === 'down')) {
+      out[k.trim().slice(0, 120)] = v;
+      count++;
+    }
+  }
+  return out;
+}
+
 function defaultUserState() {
   return {
     watchedIds: [],
@@ -130,6 +151,7 @@ function defaultUserState() {
     skippedIds: [],
     sources: [],
     favoriteChannels: [],
+    adultRatings: {},
     playbackProgress: {},
     alerts: createDefaultAlerts(),
     pinScope: 'off',
@@ -149,6 +171,7 @@ async function loadUserState() {
     base.skippedIds = uniqueStrings(raw.skippedIds);
     base.sources = sanitizeSources(raw.sources);
     base.favoriteChannels = uniqueStrings(raw.favoriteChannels);
+    base.adultRatings = sanitizeAdultRatings(raw.adultRatings);
     base.playbackProgress = sanitizePlaybackProgress(raw.playbackProgress);
     base.pinScope = ALLOWED_PIN_SCOPES.has(raw.pinScope) ? raw.pinScope : 'off';
     base.pinSalt = typeof raw.pinSalt === 'string' ? raw.pinSalt : '';
@@ -249,6 +272,7 @@ function serializePublicState(state) {
     skippedIds: state.skippedIds || [],
     sources: Array.isArray(state.sources) ? state.sources : [],
     favoriteChannels: uniqueStrings(state.favoriteChannels),
+    adultRatings: sanitizeAdultRatings(state.adultRatings),
     playbackProgress: sanitizePlaybackProgress(state.playbackProgress),
     pinConfigured: pinCfg.configured,
     pinScope: pinCfg.scope,
@@ -993,6 +1017,179 @@ app.get('/api/live-tv/pluto-playlist', async (req, res) => {
   } catch (err) {
     console.error('Failed to proxy Pluto variant playlist:', err);
     return res.status(502).type('text/plain').send('Pluto variant proxy error');
+  }
+});
+
+
+const ALLOWED_HLS_PROXY_HOSTS = [
+  '.amazonaws.com',
+  '.cloudfront.net',
+  '.streamlock.net',
+  'live.adultiptv.net',
+  '.fastcdn.com',
+  '.otteravision.com',
+];
+
+function isAllowedHlsProxyHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  return ALLOWED_HLS_PROXY_HOSTS.some((rule) =>
+    rule.startsWith('.') ? h.endsWith(rule) || h === rule.slice(1) : h === rule
+  );
+}
+
+app.get('/api/live-tv/hls-proxy', async (req, res) => {
+  try {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (!rawUrl) return res.status(400).type('text/plain').send('Missing url');
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:' || !isAllowedHlsProxyHost(parsed.hostname)) {
+      return res.status(403).type('text/plain').send('Host not allowed');
+    }
+    const upstream = await fetch(parsed.toString(), {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15',
+      },
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!upstream.ok) {
+      return res.status(upstream.status).type('text/plain').send('Upstream HLS error');
+    }
+    const finalUrl = upstream.url || parsed.toString();
+    const ct = upstream.headers.get('content-type') || '';
+    const isPlaylist =
+      finalUrl.includes('.m3u8') ||
+      ct.includes('mpegurl') ||
+      ct.includes('text/plain');
+
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Cache-Control', 'no-store');
+
+    if (isPlaylist) {
+      const text = await upstream.text();
+      const rewritten = text
+        .split('\n')
+        .map((line) => {
+          const trimmed = line.trim();
+          if (!trimmed) return line;
+          if (trimmed.startsWith('#')) {
+            return line.replace(/URI="([^"]+)"/g, (_m, uri) => {
+              try {
+                const abs = new URL(uri, finalUrl).toString();
+                if (abs.includes('.m3u8') && isAllowedHlsProxyHost(new URL(abs).hostname)) {
+                  return `URI="/api/live-tv/hls-proxy?url=${encodeURIComponent(abs)}"`;
+                }
+                return `URI="${abs}"`;
+              } catch {
+                return _m;
+              }
+            });
+          }
+          try {
+            const abs = new URL(trimmed, finalUrl).toString();
+            const absHost = new URL(abs).hostname;
+            if (isAllowedHlsProxyHost(absHost)) {
+              return `/api/live-tv/hls-proxy?url=${encodeURIComponent(abs)}`;
+            }
+            return abs;
+          } catch {
+            return line;
+          }
+        })
+        .join('\n');
+      return res.type('application/vnd.apple.mpegurl').send(rewritten);
+    }
+
+    // Binary segment passthrough
+    res.setHeader('Content-Type', ct || 'video/mp2t');
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    return res.send(buf);
+  } catch (err) {
+    console.error('HLS proxy error:', err?.message || err);
+    return res.status(502).type('text/plain').send('HLS proxy error');
+  }
+});
+
+app.get('/api/nsfw/categories', (_req, res) => {
+  res.json({ ok: true, categories: EPORNER_CATEGORIES });
+});
+
+app.get('/api/nsfw/videos', async (req, res) => {
+  try {
+    const query = typeof req.query.q === 'string' ? req.query.q : 'all';
+    const order = typeof req.query.order === 'string' ? req.query.order : 'top-weekly';
+    const page = Number(req.query.page) || 1;
+    const perPage = Number(req.query.per_page) || 24;
+    const data = await searchEpornerVideos({ query, order, page, perPage });
+    return res.json(data);
+  } catch (err) {
+    console.error('NSFW search error:', err?.message || err);
+    return res.status(502).json({ ok: false, error: err?.message || 'Eporner Suche fehlgeschlagen', videos: [] });
+  }
+});
+
+app.get('/api/nsfw/resolve/:id', async (req, res) => {
+  try {
+    const info = await resolveEpornerVideo(req.params.id, req.query.refresh === '1');
+    return res.json({
+      ok: true,
+      id: info.id,
+      directAvailable: info.directAvailable,
+      availableQualities: info.availableQualities,
+      defaultQuality: info.defaultQuality,
+      duration: info.duration || 0,
+      streamUrl: info.directAvailable
+        ? `/api/nsfw/stream/${encodeURIComponent(info.id)}?q=${encodeURIComponent(info.defaultQuality || '720p')}`
+        : null,
+      embedUrl: info.embedUrl,
+    });
+  } catch (err) {
+    console.error('NSFW resolve error:', err?.message || err);
+    return res.status(502).json({
+      ok: false,
+      directAvailable: false,
+      embedUrl: `https://www.eporner.com/embed/${encodeURIComponent(req.params.id)}/`,
+      error: err?.message || 'Video-Auflösung fehlgeschlagen',
+    });
+  }
+});
+
+app.get('/api/nsfw/stream/:id', async (req, res) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    await proxyEpornerStream(req, res, req.params.id, q);
+  } catch (err) {
+    if (!res.headersSent) {
+      console.error('NSFW stream error:', err?.message || err);
+      res.status(502).end();
+    }
+  }
+});
+
+app.post('/api/state/adult-ratings', async (req, res) => {
+  try {
+    const body = req.body || {};
+    const state = await loadUserState();
+    const next = sanitizeAdultRatings(state.adultRatings);
+
+    if (body.adultRatings && typeof body.adultRatings === 'object') {
+      state.adultRatings = sanitizeAdultRatings(body.adultRatings);
+    } else if (typeof body.itemId === 'string' && body.itemId.trim()) {
+      const id = body.itemId.trim().slice(0, 120);
+      if (body.rating === 'up' || body.rating === 'down') {
+        next[id] = body.rating;
+      } else {
+        delete next[id];
+      }
+      state.adultRatings = sanitizeAdultRatings(next);
+    } else {
+      return res.status(400).json({ ok: false, error: 'itemId oder adultRatings erforderlich.' });
+    }
+
+    await saveUserState(state);
+    return res.json({ ok: true, adultRatings: state.adultRatings, updatedAt: state.updatedAt });
+  } catch (err) {
+    console.error('Adult ratings update error:', err);
+    return res.status(500).json({ ok: false, error: 'Bewertung konnte nicht gespeichert werden.' });
   }
 });
 

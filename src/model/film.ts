@@ -96,4 +96,5 @@ export interface UserStateResponse {
   pinConfigured: boolean;
   pinScope: PinScope;
   updatedAt: string;
+  adultRatings?: Record<string, 'up' | 'down'>;
 }

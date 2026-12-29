@@ -1,3 +1,4 @@
+const ADULT_RATINGS_KEY = 'kinoflow_adult_ratings_v1';
 import type { CustomSource, PlaybackProgressEntry, UserStateResponse } from '../model/film';
 
 const WATCHLIST_KEY = 'ki-film-scout-watchlist-v1';
@@ -413,6 +414,58 @@ export async function clearPlaybackProgress(
     };
     return data.playbackProgress && typeof data.playbackProgress === 'object'
       ? data.playbackProgress
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export type AdultRatingValue = 'up' | 'down';
+
+export function loadLocalAdultRatings(): Record<string, AdultRatingValue> {
+  try {
+    const raw = window.localStorage.getItem(ADULT_RATINGS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, AdultRatingValue> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v === 'up' || v === 'down') out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function saveLocalAdultRatings(
+  map: Record<string, AdultRatingValue>
+): Record<string, AdultRatingValue> {
+  try {
+    window.localStorage.setItem(ADULT_RATINGS_KEY, JSON.stringify(map));
+  } catch {
+    // ignore
+  }
+  return map;
+}
+
+export async function syncAdultRating(
+  itemId: string,
+  rating: AdultRatingValue | null
+): Promise<Record<string, AdultRatingValue> | null> {
+  try {
+    const res = await fetch('/api/state/adult-ratings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ itemId, rating }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      ok?: boolean;
+      adultRatings?: Record<string, AdultRatingValue>;
+    };
+    return data.adultRatings && typeof data.adultRatings === 'object'
+      ? data.adultRatings
       : null;
   } catch {
     return null;

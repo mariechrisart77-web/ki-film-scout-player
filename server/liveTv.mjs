@@ -1377,45 +1377,70 @@ async function fetchSpanishChannels() {
   });
 }
 
-// Publicly listed by iptv-org; hosted by a third-party provider.
-const GERMAN_CHANNELS = [
+// Verified working HTTPS 18+ live HLS channels (replaces DE section in v21).
+const ADULT_LIVE_CHANNELS = [
   {
-    id: 'de-prosieben',
-    name: 'ProSieben',
-    country: 'DE',
-    category: 'Vollprogramm',
-    description: 'ProSieben live',
+    id: 'adult-sunbeach-tv',
+    name: 'SunBeach TV HD',
+    country: 'ADULT',
+    category: '18+ Live',
+    description: '720p HD · Laufendes Late-Night-Erotik- & Beach-Programm (unabhängiger Stream)',
     logo: '',
-    streamUrl: 'https://dash4.antik.sk/live/test_pro_sieben_tizen/playlist.m3u8',
-    webUrl: 'https://www.joyn.de/mediatheken/prosieben',
-    source: 'iptv-org (Drittanbieter)',
+    streamUrl: 'https://59ec5453559f0.streamlock.net/mexicotv/smil:miamitvmexico/playlist.m3u8',
+    webUrl: '',
+    source: 'SunBeach TV',
   },
   {
-    id: 'de-rtl',
-    name: 'RTL',
-    country: 'DE',
-    category: 'Vollprogramm',
-    description: 'RTL live',
+    id: 'adult-miami-tv-hd',
+    name: 'Miami TV HD',
+    country: 'ADULT',
+    category: '18+ Live',
+    description: '1080p HD · Laufendes Late-Night- & Glamour-Programm (AWS MediaTailor)',
     logo: '',
-    streamUrl: 'https://dash4.antik.sk/live/test_rtl_ger_tizen/playlist.m3u8',
-    webUrl: 'https://www.rtl.de/',
-    source: 'iptv-org (Drittanbieter)',
+    streamUrl: '/api/live-tv/hls-proxy?url=' + encodeURIComponent('https://9cb0b5022c1c499ebe9e915fb85e9193.mediatailor.us-east-2.amazonaws.com/v1/master/c3d3fd1c31fa281b88eab2cd253e2ca576b6628b/fast-MiamiTV/playlist.m3u8'),
+    webUrl: '',
+    source: 'Miami TV HD',
   },
-  {
-    id: 'de-vox',
-    name: 'VOX',
-    country: 'DE',
-    category: 'Vollprogramm',
-    description: 'VOX live',
+  ...[
+    ['hardcore', 'Hardcore Live', 'Durchgehender Hardcore-Clip-Stream'],
+    ['fetish', 'Fetish & BDSM Live', 'Durchgehender Fetish- & BDSM-Stream'],
+    ['milf', 'MILF Live', 'Durchgehender MILF-Stream'],
+    ['latina', 'Latina Live', 'Durchgehender Latina-Stream'],
+    ['pov', 'POV Live', 'Durchgehender POV-Stream'],
+    ['lesbian', 'Lesbian Live', 'Durchgehender Lesbian-Stream'],
+    ['threesome', 'Threesome Live', 'Durchgehender Threesome-Stream'],
+    ['pornstar', 'Pornstar Live', 'Durchgehender Pornstar-Stream'],
+    ['bigtits', 'Big Tits Live', 'Durchgehender Big-Tits-Stream'],
+    ['bigass', 'Big Ass Live', 'Durchgehender Big-Ass-Stream'],
+    ['anal', 'Anal Live', 'Durchgehender Anal-Stream'],
+    ['blowjob', 'Blowjob Live', 'Durchgehender Blowjob-Stream'],
+    ['rough', 'Rough Live', 'Durchgehender Rough-Stream'],
+    ['interracial', 'Interracial Live', 'Durchgehender Interracial-Stream'],
+    ['asian', 'Asian Live', 'Durchgehender Asian-Stream'],
+    ['blonde', 'Blonde Live', 'Durchgehender Blonde-Stream'],
+    ['brunette', 'Brunette Live', 'Durchgehender Brunette-Stream'],
+    ['gangbang', 'Gangbang Live', 'Durchgehender Gangbang-Stream'],
+    ['cuckold', 'Cuckold Live', 'Durchgehender Cuckold-Stream'],
+    ['russian', 'Russian Live', 'Durchgehender Russian-Stream'],
+    ['compilation', 'Compilation Live', 'Durchgehender Compilation-Stream'],
+    ['livecams', 'Live Cams', 'Durchgehender Live-Cams-Stream'],
+    ['bigdick', 'Big Dick Live', 'Durchgehender Big-Dick-Stream'],
+    ['gay', 'Gay Live', 'Durchgehender Gay-Stream'],
+  ].map(([slug, name, desc]) => ({
+    id: `adult-${slug}-live`,
+    name,
+    country: 'ADULT',
+    category: '18+ Live',
+    description: `HLS Live · ${desc}`,
     logo: '',
-    streamUrl: 'https://dash4.antik.sk/live/test_vox_tizen/playlist.m3u8',
-    webUrl: 'https://www.vox.de/',
-    source: 'iptv-org (Drittanbieter)',
-  },
+    streamUrl: `https://live.adultiptv.net/${slug}.m3u8`,
+    webUrl: '',
+    source: 'AdultIPTV',
+  })),
 ];
 
-async function fetchGermanChannels() {
-  return GERMAN_CHANNELS;
+async function fetchAdultChannels() {
+  return ADULT_LIVE_CHANNELS;
 }
 
 const CURATED_MOVIE_CHANNELS = [
@@ -1437,14 +1462,14 @@ export async function getLiveTvChannels() {
     return channelsCache.data;
   }
 
-  const [esResult, deResult] = await Promise.allSettled([
+  const [esResult, adultResult] = await Promise.allSettled([
     fetchSpanishChannels(),
-    fetchGermanChannels(),
+    fetchAdultChannels(),
   ]);
 
   const esChannels = withCurated(esResult.status === 'fulfilled' ? esResult.value : [], 'ES');
-  const deChannels = withCurated(deResult.status === 'fulfilled' ? deResult.value : [], 'DE');
-  const channels = [...esChannels, ...deChannels];
+  const adultChannels = adultResult.status === 'fulfilled' ? adultResult.value : [];
+  const channels = [...esChannels, ...adultChannels];
 
   const payload = {
     ok: channels.length > 0,
@@ -1452,7 +1477,8 @@ export async function getLiveTvChannels() {
     counts: {
       total: channels.length,
       ES: esChannels.length,
-      DE: deChannels.length,
+      DE: 0,
+      ADULT: adultChannels.length,
     },
     channels,
   };

@@ -34,6 +34,10 @@ import {
   loadLocalFavoriteChannels,
   saveLocalFavoriteChannels,
   syncFavoriteChannelToggle,
+  loadLocalAdultRatings,
+  saveLocalAdultRatings,
+  syncAdultRating,
+  type AdultRatingValue,
   loadLocalPlaybackProgress,
   saveLocalPlaybackProgress,
   syncPlaybackProgress,
@@ -165,6 +169,7 @@ export default function App() {
   const [skippedIds, setSkippedIds] = useState<string[]>(() => loadLocalSkippedIds());
   const [sources, setSources] = useState<CustomSource[]>(() => loadLocalSources());
   const [favoriteChannels, setFavoriteChannels] = useState<string[]>(() => loadLocalFavoriteChannels());
+  const [adultRatings, setAdultRatings] = useState<Record<string, AdultRatingValue>>(() => loadLocalAdultRatings());
   const [playbackProgress, setPlaybackProgress] = useState<Record<string, PlaybackProgressEntry>>(() => loadLocalPlaybackProgress());
   const [miniOwnerTab, setMiniOwnerTab] = useState<MiniOwnerTab>(null);
   const [forceInlineSignal, setForceInlineSignal] = useState(0); void setForceInlineSignal;
@@ -269,6 +274,14 @@ export default function App() {
       const localFavs = loadLocalFavoriteChannels();
       const mergedFavs = saveLocalFavoriteChannels([...serverFavs, ...localFavs]);
       setFavoriteChannels(mergedFavs);
+
+      const serverRatings =
+        serverState.adultRatings && typeof serverState.adultRatings === 'object'
+          ? serverState.adultRatings
+          : {};
+      const localRatings = loadLocalAdultRatings();
+      const mergedRatings = saveLocalAdultRatings({ ...localRatings, ...serverRatings });
+      setAdultRatings(mergedRatings);
 
       const serverProg =
         serverState.playbackProgress && typeof serverState.playbackProgress === 'object'
@@ -640,6 +653,25 @@ export default function App() {
     }
   }, []);
 
+  const handleRateAdultItem = useCallback((itemId: string, rating: AdultRatingValue | null) => {
+    setAdultRatings((prev) => {
+      const next = { ...prev };
+      if (rating === 'up' || rating === 'down') {
+        next[itemId] = rating;
+      } else {
+        delete next[itemId];
+      }
+      saveLocalAdultRatings(next);
+      syncAdultRating(itemId, rating).then((serverMap) => {
+        if (serverMap) {
+          saveLocalAdultRatings(serverMap);
+          setAdultRatings(serverMap);
+        }
+      });
+      return next;
+    });
+  }, []);
+
   const handleToggleFavoriteChannel = useCallback((channelId: string) => {
     setFavoriteChannels((prev) => {
       const exists = prev.includes(channelId);
@@ -919,6 +951,8 @@ export default function App() {
             forceInlineSignal={forceInlineSignal}
             favoriteChannels={favoriteChannels}
             onToggleFavoriteChannel={handleToggleFavoriteChannel}
+            adultRatings={adultRatings}
+            onRateAdultItem={handleRateAdultItem}
             playbackProgress={playbackProgress}
             onSaveProgress={handleSaveProgress}
             onClearProgress={handleClearProgress}
