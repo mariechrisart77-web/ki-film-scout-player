@@ -220,6 +220,7 @@ const LiveWallTile = memo(function LiveWallTile({
           autoPlay
           muted
           playsInline
+          crossOrigin="anonymous"
           preload="auto"
           webkit-playsinline="true"
         />

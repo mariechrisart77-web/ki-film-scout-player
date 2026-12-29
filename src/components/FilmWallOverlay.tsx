@@ -365,7 +365,7 @@ export function AdultLiveThumb({ channel, active }: { channel: LiveChannel; acti
   return (
     <>
       <ChannelBackdrop channel={channel} />
-      {active && <video ref={ref} className={'kfWallTile__video adultMixCard__live' + (ready ? '' : ' kfPreviewPending')} muted playsInline autoPlay preload="auto" />}
+      {active && <video ref={ref} className={'kfWallTile__video adultMixCard__live' + (ready ? '' : ' kfPreviewPending')} muted playsInline crossOrigin="anonymous" autoPlay preload="auto" />}
       {active && <AdCoverOverlay videoRef={ref} channel={channel} tile fit="cover" />}
     </>
   );

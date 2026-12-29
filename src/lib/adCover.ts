@@ -9,11 +9,15 @@ export interface AdCoverPrefs {
 }
 
 /** Rechteck in Prozent des Videobilds. */
+/** Behandlung eines Werbefelds: follow = globaler Modus, mirror = immer Spiegel, fill = Hintergrundfuellung, feather = weiche, halbtransparente Abdeckung */
+export type AdTreat = 'follow' | 'mirror' | 'fill' | 'feather';
+
 export interface AdRect {
   x: number;
   y: number;
   w: number;
   h: number;
+  treat?: AdTreat;
 }
 
 export type AdLayout = 'mycam' | 'cuckold' | 'banner' | 'livecams' | 'passion' | 'pornclassic' | 'sunbeach';
@@ -22,16 +26,17 @@ export const AD_LAYOUTS: Record<AdLayout, AdRect[]> = {
   // AdultIPTV Standard: Logo oben links, QR unten links, "go to mycamtv.com", Figur unten rechts
   mycam: [
     { x: 3.0, y: 1.5, w: 13.6, h: 22.0 },
-    { x: 2.8, y: 64.0, w: 16.2, h: 33.5 },
-    { x: 27.0, y: 75.5, w: 43.5, h: 13.0 },
-    { x: 84.0, y: 50.0, w: 16.0, h: 50.0 },
+    { x: 2.8, y: 64.0, w: 16.2, h: 33.5, treat: 'mirror' },
+    { x: 27.0, y: 75.5, w: 43.5, h: 13.0, treat: 'fill' },
+    { x: 85.0, y: 77.0, w: 14.5, h: 23.0, treat: 'feather' },
   ],
-  // Cuckold: zusaetzlich Banner "CUCKOLD SESSIONS" unten rechts
+  // Cuckold: zusaetzlich Banner "CUCKOLD SESSIONS" unten rechts, Pin-up darueber
   cuckold: [
     { x: 3.0, y: 1.5, w: 13.6, h: 22.0 },
-    { x: 2.8, y: 64.0, w: 16.2, h: 33.5 },
-    { x: 27.0, y: 75.5, w: 43.5, h: 13.0 },
-    { x: 68.0, y: 50.0, w: 32.0, h: 50.0 },
+    { x: 2.8, y: 64.0, w: 16.2, h: 33.5, treat: 'mirror' },
+    { x: 27.0, y: 75.5, w: 43.5, h: 13.0, treat: 'fill' },
+    { x: 84.5, y: 50.0, w: 15.0, h: 35.5, treat: 'feather' },
+    { x: 67.5, y: 85.0, w: 32.5, h: 15.0 },
   ],
   // Gay / Asian: breiter Banner unten mit QR rechts
   banner: [{ x: 0, y: 68.5, w: 100, h: 31.5 }],

@@ -657,7 +657,10 @@ export default function SmartPlayer({
   // =========================================================================
   // v26: Fuer den Spiegel-Modus laufen Sender mit eingebrannter Werbung ueber den eigenen Proxy (CORS-sauber fuer Canvas)
   const adLayout = kind === 'hls' ? adLayoutOf(channel) : null;
-  const mirrorWanted = Boolean(adLayout) && adPrefs.mode === 'mirror' && mirrorFailedFor !== (channel?.id || '');
+  // v26.1: mycamtv-Sender brauchen Canvas-Zugriff in jedem Modus (QR-Karte immer Spiegel, Schriftzug-Fuellung)
+  const adCanvasAlways = adLayout === 'mycam' || adLayout === 'cuckold';
+  const mirrorWanted =
+    Boolean(adLayout) && (adPrefs.mode === 'mirror' || adCanvasAlways) && mirrorFailedFor !== (channel?.id || '');
   const playbackUrl = channel ? (mirrorWanted ? proxiedStreamUrl(channel.streamUrl) : channel.streamUrl) : '';
 
   // 2. HLS <video> LIFECYCLE (reuses mounted <video> across channel switches)

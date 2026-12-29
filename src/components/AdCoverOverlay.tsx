@@ -5,6 +5,7 @@ import {
   renderedVideoRect,
   useAdCoverPrefs,
   type AdLayout,
+  type AdRect,
   type RenderedRect,
 } from '../lib/adCover';
 import type { LiveChannel } from '../model/liveTv';
@@ -20,9 +21,24 @@ interface AdCoverOverlayProps {
   onMirrorProblem?: () => void;
 }
 
+type Treat = 'blur' | 'mirror' | 'fill' | 'feather';
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
+
 /**
- * v26: Deckt eingebrannte Werbung ab (Unschaerfe oder Spiegel-Detail aus der Bildmitte).
- * Die Felder liegen in Prozent des tatsaechlich gezeichneten Videobilds.
+ * v26: Deckt eingebrannte Werbung ab.
+ * mycamtv: Logo oben links folgt dem Modus, QR-Karte unten links ist immer Spiegel,
+ * der Schriftzug unten mittig wird mit Hintergrund aus dem Streifen darueber gefuellt,
+ * die Pin-up-Figur unten rechts bekommt eine kleinere, weich auslaufende Abdeckung.
  */
 export default function AdCoverOverlay({
   videoRef,
@@ -36,11 +52,26 @@ export default function AdCoverOverlay({
   const layout = adLayoutOf(channel) as AdLayout | null;
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const scratchRef = useRef<HTMLCanvasElement | null>(null);
   const [rect, setRect] = useState<RenderedRect | null>(null);
+  const [canvasBroken, setCanvasBroken] = useState(false);
 
   const mode = prefs.mode === 'mirror' && (tile || mirrorFailed) ? 'blur' : prefs.mode;
   const zoom = tile ? 0 : prefs.zoom;
-  const active = Boolean(layout) && mode !== 'off';
+  const coverOn = Boolean(layout) && mode !== 'off';
+
+  const rects: AdRect[] = layout ? AD_LAYOUTS[layout] : [];
+  const treatOf = (r: AdRect): Treat | null => {
+    const t = r.treat || 'follow';
+    if (t === 'mirror') return canvasBroken ? (coverOn ? 'blur' : null) : 'mirror';
+    if (!coverOn) return null;
+    if (t === 'fill') return canvasBroken ? 'blur' : 'fill';
+    if (t === 'feather') return 'feather';
+    return mode === 'mirror' ? 'mirror' : 'blur';
+  };
+  const treated = rects.map((r) => ({ r, t: treatOf(r) })).filter((x) => x.t !== null) as { r: AdRect; t: Treat }[];
+  const needsCanvas = treated.some((x) => x.t === 'mirror' || x.t === 'fill');
+  const active = treated.length > 0;
 
   // Zoom auf das Video selbst anwenden
   useEffect(() => {
@@ -84,16 +115,18 @@ export default function AdCoverOverlay({
     return () => window.cancelAnimationFrame(raf);
   }, [active, videoRef, fit, zoom]);
 
-  // Spiegel: Ausschnitt aus der Bildmitte vergroessert in die Werbefelder zeichnen
+  const drawKey = treated.map((x) => x.t).join(',');
+
+  // Canvas: Spiegel-Felder, Hintergrundfuellung und weiche Pin-up-Abdeckung
   useEffect(() => {
-    if (!active || mode !== 'mirror' || !rect || !layout) return;
+    if (!rect || !needsCanvas) return;
     const canvas = canvasRef.current;
     const video = videoRef.current;
     if (!canvas || !video) return;
     let raf = 0;
     let lastDraw = 0;
     let checked = false;
-    const rects = AD_LAYOUTS[layout];
+    const items = treated.filter((x) => x.t !== 'blur');
     const draw = (t: number) => {
       raf = window.requestAnimationFrame(draw);
       if (document.visibilityState === 'hidden') return;
@@ -113,87 +146,180 @@ export default function AdCoverOverlay({
       const vw = video.videoWidth;
       const vh = video.videoHeight;
       try {
-        for (const r of rects) {
+        for (const { r, t } of items) {
           const dx = (r.x / 100) * cw;
           const dy = (r.y / 100) * ch;
           const dw = (r.w / 100) * cw;
           const dh = (r.h / 100) * ch;
-          // 2x-Vergroesserung: Quellausschnitt halb so gross wie das Ziel, gleiche Proportion
-          const srcH = Math.min(vh, (dh / rect.height) * vh * 0.5);
-          const srcW = Math.min(vw, (dw / rect.width) * vw * 0.5);
-          // Quelle leicht Richtung Bildmitte, aber pro Feld versetzt, damit die Felder nicht identisch sind
-          const cx = vw * (0.5 + ((r.x + r.w / 2) / 100 - 0.5) * 0.25);
-          const cy = vh * (0.5 + ((r.y + r.h / 2) / 100 - 0.5) * 0.25);
-          const sx = Math.max(0, Math.min(vw - srcW, cx - srcW / 2));
-          const sy = Math.max(0, Math.min(vh - srcH, cy - srcH / 2));
-          ctx.save();
-          const radius = Math.min(dw, dh) * 0.12;
-          ctx.beginPath();
-          const rr = Math.min(radius, 14 * dpr);
-          ctx.moveTo(dx + rr, dy);
-          ctx.arcTo(dx + dw, dy, dx + dw, dy + dh, rr);
-          ctx.arcTo(dx + dw, dy + dh, dx, dy + dh, rr);
-          ctx.arcTo(dx, dy + dh, dx, dy, rr);
-          ctx.arcTo(dx, dy, dx + dw, dy, rr);
-          ctx.closePath();
-          ctx.clip();
-          ctx.drawImage(video, sx, sy, srcW, srcH, dx, dy, dw, dh);
-          ctx.restore();
-          ctx.save();
-          ctx.lineWidth = Math.max(1, 1.5 * dpr);
-          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-          ctx.beginPath();
-          ctx.moveTo(dx + rr, dy);
-          ctx.arcTo(dx + dw, dy, dx + dw, dy + dh, rr);
-          ctx.arcTo(dx + dw, dy + dh, dx, dy + dh, rr);
-          ctx.arcTo(dx, dy + dh, dx, dy, rr);
-          ctx.arcTo(dx, dy, dx + dw, dy, rr);
-          ctx.closePath();
-          ctx.stroke();
-          ctx.restore();
+          if (t === 'mirror') {
+            // 2x-Vergroesserung: Quellausschnitt halb so gross wie das Ziel, gleiche Proportion
+            const srcH = Math.min(vh, (r.h / 100) * vh * 0.5);
+            const srcW = Math.min(vw, (r.w / 100) * vw * 0.5);
+            const cx = vw * (0.5 + ((r.x + r.w / 2) / 100 - 0.5) * 0.25);
+            const cy = vh * (0.5 + ((r.y + r.h / 2) / 100 - 0.5) * 0.25);
+            const sx = Math.max(0, Math.min(vw - srcW, cx - srcW / 2));
+            const sy = Math.max(0, Math.min(vh - srcH, cy - srcH / 2));
+            const rr = Math.min(Math.min(dw, dh) * 0.1, 12 * dpr);
+            ctx.save();
+            roundRect(ctx, dx, dy, dw, dh, rr);
+            ctx.clip();
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(video, sx, sy, srcW, srcH, dx, dy, dw, dh);
+            ctx.restore();
+            ctx.save();
+            ctx.lineWidth = Math.max(1, 1.25 * dpr);
+            ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+            roundRect(ctx, dx, dy, dw, dh, rr);
+            ctx.stroke();
+            ctx.restore();
+          } else if (t === 'fill') {
+            // Streifen direkt ueber dem Schriftzug nehmen, nach unten gestreckt und weichzeichnen
+            const bandH = Math.max(2, Math.round(dh * 0.35));
+            const sy = Math.max(0, (r.y / 100) * vh - bandH * 0.9);
+            const sx = (r.x / 100) * vw;
+            const sw = (r.w / 100) * vw;
+            let scratch = scratchRef.current;
+            if (!scratch) {
+              scratch = document.createElement('canvas');
+              scratchRef.current = scratch;
+            }
+            const pad = Math.round(10 * dpr);
+            const ow = Math.max(1, Math.round(dw) + pad * 2);
+            const oh = Math.max(1, Math.round(dh) + pad * 2);
+            if (scratch.width !== ow || scratch.height !== oh) {
+              scratch.width = ow;
+              scratch.height = oh;
+            }
+            const octx = scratch.getContext('2d');
+            if (!octx) continue;
+            octx.clearRect(0, 0, ow, oh);
+            octx.save();
+            octx.filter = 'blur(' + Math.max(2, 5 * dpr).toFixed(1) + 'px)';
+            // etwas breiter samplen, damit die Raender weich in den Hintergrund laufen
+            const grow = (r.w / 100) * 0.04;
+            octx.drawImage(
+              video,
+              Math.max(0, sx - grow * vw),
+              sy,
+              Math.min(vw, sw + 2 * grow * vw),
+              Math.min(bandH, vh - sy),
+              0,
+              0,
+              ow,
+              oh
+            );
+            octx.restore();
+            // Raender ausfedern
+            octx.globalCompositeOperation = 'destination-in';
+            const gx = octx.createLinearGradient(0, 0, ow, 0);
+            gx.addColorStop(0, 'rgba(0,0,0,0)');
+            gx.addColorStop(pad / ow, 'rgba(0,0,0,1)');
+            gx.addColorStop(1 - pad / ow, 'rgba(0,0,0,1)');
+            gx.addColorStop(1, 'rgba(0,0,0,0)');
+            octx.fillStyle = gx;
+            octx.fillRect(0, 0, ow, oh);
+            const gy = octx.createLinearGradient(0, 0, 0, oh);
+            gy.addColorStop(0, 'rgba(0,0,0,0)');
+            gy.addColorStop(pad / oh, 'rgba(0,0,0,1)');
+            gy.addColorStop(1 - pad / oh, 'rgba(0,0,0,1)');
+            gy.addColorStop(1, 'rgba(0,0,0,0)');
+            octx.fillStyle = gy;
+            octx.fillRect(0, 0, ow, oh);
+            octx.globalCompositeOperation = 'source-over';
+            ctx.drawImage(scratch, dx - pad, dy - pad);
+          } else if (t === 'feather') {
+            let scratch = scratchRef.current;
+            if (!scratch) {
+              scratch = document.createElement('canvas');
+              scratchRef.current = scratch;
+            }
+            const ow = Math.max(1, Math.round(dw));
+            const oh = Math.max(1, Math.round(dh));
+            if (scratch.width !== ow || scratch.height !== oh) {
+              scratch.width = ow;
+              scratch.height = oh;
+            }
+            const octx = scratch.getContext('2d');
+            if (!octx) continue;
+            octx.globalCompositeOperation = 'source-over';
+            octx.clearRect(0, 0, ow, oh);
+            octx.save();
+            octx.filter = 'blur(' + Math.max(3, 9 * dpr).toFixed(1) + 'px)';
+            octx.drawImage(video, (r.x / 100) * vw, (r.y / 100) * vh, (r.w / 100) * vw, (r.h / 100) * vh, 0, 0, ow, oh);
+            octx.restore();
+            octx.globalCompositeOperation = 'destination-in';
+            const g = octx.createRadialGradient(ow / 2, oh / 2, Math.min(ow, oh) * 0.18, ow / 2, oh / 2, Math.max(ow, oh) * 0.58);
+            g.addColorStop(0, 'rgba(0,0,0,0.78)');
+            g.addColorStop(0.6, 'rgba(0,0,0,0.5)');
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            octx.fillStyle = g;
+            octx.fillRect(0, 0, ow, oh);
+            octx.globalCompositeOperation = 'source-over';
+            ctx.drawImage(scratch, dx, dy);
+          }
         }
         if (!checked) {
           checked = true;
-          // Tainted-Canvas erkennen
           try {
             ctx.getImageData(0, 0, 1, 1);
           } catch {
+            setCanvasBroken(true);
             onMirrorProblem?.();
           }
         }
       } catch {
+        setCanvasBroken(true);
         onMirrorProblem?.();
       }
     };
     raf = window.requestAnimationFrame(draw);
     return () => window.cancelAnimationFrame(raf);
-  }, [active, mode, rect, layout, videoRef, onMirrorProblem]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsCanvas, rect, layout, videoRef, drawKey, onMirrorProblem]);
 
   if (!layout) return null;
 
-  const rects = AD_LAYOUTS[layout];
   return (
     <div
       ref={hostRef}
       className={'kfAdCover' + (tile ? ' kfAdCover--tile' : '')}
-      data-ad-mode={active ? mode : 'off'}
+      data-ad-mode={coverOn ? mode : 'off'}
       data-ad-layout={layout}
       aria-hidden="true"
     >
-      {active && rect && mode === 'blur' &&
-        rects.map((r, i) => (
-          <div
-            key={i}
-            className="kfAdCover__blur"
-            style={{
-              left: rect.left + (r.x / 100) * rect.width,
-              top: rect.top + (r.y / 100) * rect.height,
-              width: (r.w / 100) * rect.width,
-              height: (r.h / 100) * rect.height,
-            }}
-          />
-        ))}
-      {active && rect && mode === 'mirror' && (
+      {rect &&
+        treated
+          .filter((x) => x.t === 'blur')
+          .map(({ r }, i) => (
+            <div
+              key={i}
+              className="kfAdCover__blur"
+              style={{
+                left: rect.left + (r.x / 100) * rect.width,
+                top: rect.top + (r.y / 100) * rect.height,
+                width: (r.w / 100) * rect.width,
+                height: (r.h / 100) * rect.height,
+              }}
+            />
+          ))}
+      {rect &&
+        !needsCanvas &&
+        treated
+          .filter((x) => x.t === 'feather')
+          .map(({ r }, i) => (
+            <div
+              key={'f' + i}
+              className="kfAdCover__feather"
+              style={{
+                left: rect.left + (r.x / 100) * rect.width,
+                top: rect.top + (r.y / 100) * rect.height,
+                width: (r.w / 100) * rect.width,
+                height: (r.h / 100) * rect.height,
+              }}
+            />
+          ))}
+      {rect && needsCanvas && (
         <canvas
           ref={canvasRef}
           className="kfAdCover__mirror"
