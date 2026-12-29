@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import {
   AD_LAYOUTS,
   adLayoutOf,
+  kombiRects,
   renderedVideoRect,
   useAdCoverPrefs,
   type AdLayout,
@@ -56,17 +57,18 @@ export default function AdCoverOverlay({
   const [rect, setRect] = useState<RenderedRect | null>(null);
   const [canvasBroken, setCanvasBroken] = useState(false);
 
-  // Kombi verhaelt sich fuer Felder ohne eigene Behandlung wie Unschaerfe (Logo oben links bleibt wie bisher)
+  // Kombi: auf mycamtv-Sendern bleiben Logo und Figur sichtbar, auf anderen Sendern wie Unschaerfe
   const mode = prefs.mode === 'kombi' ? 'blur' : prefs.mode === 'mirror' && (tile || mirrorFailed) ? 'blur' : prefs.mode;
   const zoom = tile ? 0 : prefs.zoom;
   const coverOn = Boolean(layout) && prefs.mode !== 'off';
 
-  const rects: AdRect[] = layout ? AD_LAYOUTS[layout] : [];
+  const kombiLayout = layout && prefs.mode === 'kombi' ? kombiRects(layout, channel?.id) : null;
+  const rects: AdRect[] = kombiLayout ?? (layout ? AD_LAYOUTS[layout] : []);
+  const tightFill = kombiLayout !== null;
   const treatOf = (r: AdRect): Treat | null => {
     const t = r.treat || 'follow';
     if (!coverOn) return null;
     if (t === 'mirror') return canvasBroken ? 'blur' : 'mirror';
-    if (!coverOn) return null;
     if (t === 'fill') return canvasBroken ? 'blur' : 'fill';
     if (t === 'feather') return 'feather';
     return mode === 'mirror' ? 'mirror' : 'blur';
@@ -117,7 +119,7 @@ export default function AdCoverOverlay({
     return () => window.cancelAnimationFrame(raf);
   }, [active, videoRef, fit, zoom]);
 
-  const drawKey = treated.map((x) => x.t).join(',');
+  const drawKey = treated.map((x) => (tightFill ? x.t + ':' + x.r.x + ',' + x.r.y + ',' + x.r.w + ',' + x.r.h : x.t)).join(',');
 
   // Canvas: Spiegel-Felder, Hintergrundfuellung und weiche Pin-up-Abdeckung
   useEffect(() => {
@@ -187,8 +189,11 @@ export default function AdCoverOverlay({
               scratchRef.current = scratch;
             }
             const pad = Math.round(10 * dpr);
-            const ow = Math.max(1, Math.round(dw) + pad * 2);
-            const oh = Math.max(1, Math.round(dh) + pad * 2);
+            // Kombi: schmaler Saum, damit die Fuellung eng am Schriftzug bleibt
+            const padX = tightFill ? Math.max(1, Math.round(Math.min(3 * dpr, cw * 0.006))) : pad;
+            const padY = tightFill ? Math.max(1, Math.round(Math.min(2 * dpr, ch * 0.008))) : pad;
+            const ow = Math.max(1, Math.round(dw) + padX * 2);
+            const oh = Math.max(1, Math.round(dh) + padY * 2);
             if (scratch.width !== ow || scratch.height !== oh) {
               scratch.width = ow;
               scratch.height = oh;
@@ -197,7 +202,8 @@ export default function AdCoverOverlay({
             if (!octx) continue;
             octx.clearRect(0, 0, ow, oh);
             octx.save();
-            octx.filter = 'blur(' + Math.max(2, 5 * dpr).toFixed(1) + 'px)';
+            const fillBlur = tightFill ? Math.max(2, 3 * dpr) : Math.max(2, 5 * dpr);
+            octx.filter = 'blur(' + fillBlur.toFixed(1) + 'px)';
             // etwas breiter samplen, damit die Raender weich in den Hintergrund laufen
             const grow = (r.w / 100) * 0.04;
             octx.drawImage(
@@ -206,30 +212,30 @@ export default function AdCoverOverlay({
               sy,
               Math.min(vw, sw + 2 * grow * vw),
               Math.min(bandH, vh - sy),
-              0,
-              0,
-              ow,
-              oh
+              tightFill ? -fillBlur * 2 : 0,
+              tightFill ? -fillBlur * 2 : 0,
+              tightFill ? ow + fillBlur * 4 : ow,
+              tightFill ? oh + fillBlur * 4 : oh
             );
             octx.restore();
             // Raender ausfedern
             octx.globalCompositeOperation = 'destination-in';
             const gx = octx.createLinearGradient(0, 0, ow, 0);
             gx.addColorStop(0, 'rgba(0,0,0,0)');
-            gx.addColorStop(pad / ow, 'rgba(0,0,0,1)');
-            gx.addColorStop(1 - pad / ow, 'rgba(0,0,0,1)');
+            gx.addColorStop(padX / ow, 'rgba(0,0,0,1)');
+            gx.addColorStop(1 - padX / ow, 'rgba(0,0,0,1)');
             gx.addColorStop(1, 'rgba(0,0,0,0)');
             octx.fillStyle = gx;
             octx.fillRect(0, 0, ow, oh);
             const gy = octx.createLinearGradient(0, 0, 0, oh);
             gy.addColorStop(0, 'rgba(0,0,0,0)');
-            gy.addColorStop(pad / oh, 'rgba(0,0,0,1)');
-            gy.addColorStop(1 - pad / oh, 'rgba(0,0,0,1)');
+            gy.addColorStop(padY / oh, 'rgba(0,0,0,1)');
+            gy.addColorStop(1 - padY / oh, 'rgba(0,0,0,1)');
             gy.addColorStop(1, 'rgba(0,0,0,0)');
             octx.fillStyle = gy;
             octx.fillRect(0, 0, ow, oh);
             octx.globalCompositeOperation = 'source-over';
-            ctx.drawImage(scratch, dx - pad, dy - pad);
+            ctx.drawImage(scratch, dx - padX, dy - padY);
           } else if (t === 'feather') {
             let scratch = scratchRef.current;
             if (!scratch) {

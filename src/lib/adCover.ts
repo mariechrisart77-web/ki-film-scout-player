@@ -58,6 +58,45 @@ export const AD_LAYOUTS: Record<AdLayout, AdRect[]> = {
   ],
 };
 
+// v28: Der Schriftzug sitzt je Sender horizontal an einer anderen Stelle.
+// Werte = linke Kante der rosa Schrift "mycamtv.com" in Prozent der Videobreite.
+const KOMBI_PINK_X: Record<string, number> = {
+  anal: 36.35,
+  bigass: 39.48,
+  bigdick: 37.71,
+  blonde: 39.48,
+  blowjob: 41.56,
+  brunette: 37.19,
+  compilation: 44.17,
+  cuckold: 40.31,
+  fetish: 42.92,
+  gangbang: 42.92,
+  hardcore: 40.31,
+  interracial: 37.71,
+  latina: 35.1,
+  milf: 44.48,
+  pornstar: 42.08,
+  pov: 36.35,
+  rough: 37.71,
+  russian: 41.56,
+  threesome: 42.92,
+};
+
+/** Kombi auf mycamtv-Sendern: nur QR-Karte (Spiegel) und ein enger Streifen ueber dem Schriftzug. */
+export function kombiRects(layout: AdLayout, channelId?: string): AdRect[] | null {
+  if (layout !== 'mycam' && layout !== 'cuckold') return null;
+  const slug = (channelId || '').replace(/^adult-/, '').replace(/-live$/, '');
+  const pink = KOMBI_PINK_X[slug] ?? KOMBI_PINK_X.hardcore;
+  return AD_LAYOUTS[layout].flatMap((r, i): AdRect[] => {
+    // Logo oben links und tanzende Figur unten rechts bleiben in Kombi unbedeckt.
+    if (i === 0 || r.treat === 'feather') return [];
+    if (r.treat === 'fill') {
+      return [{ x: pink - 11.7, y: 78.7, w: 40.1, h: 7.1, treat: 'fill' }];
+    }
+    return [r];
+  });
+}
+
 const MODE_KEY = 'kinoflow_adcover_mode_v26';
 const ZOOM_KEY = 'kinoflow_adcover_zoom_v26';
 const EVENT = 'kinoflow-adcover-change';

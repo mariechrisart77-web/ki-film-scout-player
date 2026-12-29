@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kinoflow-shell-v26';
+const CACHE_NAME = 'kinoflow-shell-v28';
 const SHELL_ASSETS = [
   '/manifest.webmanifest',
   '/icons/apple-touch-icon.png',
