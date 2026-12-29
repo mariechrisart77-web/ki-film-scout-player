@@ -44,7 +44,7 @@ import RadioPlayerPanel from './RadioPlayerPanel';
 import LiveWallOverlay from './LiveWallOverlay';
 import EpornerPlayer from './EpornerPlayer';
 import EpornerSection, { epornerRatingKey } from './EpornerSection';
-import { useAdultMix, useSprinklePref, releaseAdultLoad } from '../lib/adultMix';
+import { ADULT_CLIPS_ENABLED, useAdultMix, useSprinklePref, releaseAdultLoad } from '../lib/adultMix';
 import type { AdultPlayRequest } from './LiveWallOverlay';
 
 
@@ -306,6 +306,7 @@ export default function LiveTvView({
 
   const loadEpornerVideos = useCallback(
     async (opts: { q: string; order: string; page: number; append?: boolean; cat?: string }) => {
+      if (!ADULT_CLIPS_ENABLED) return;
       setEpornerLoading(true);
       setEpornerError(null);
       try {
@@ -2033,7 +2034,7 @@ export default function LiveTvView({
             </div>
           )}
 
-          {countryFilter === 'ADULT' && !favoritesOnly && (
+          {ADULT_CLIPS_ENABLED && countryFilter === 'ADULT' && !favoritesOnly && (
             <EpornerSection
               videos={epornerVideos}
               loading={epornerLoading}

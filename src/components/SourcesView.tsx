@@ -222,7 +222,7 @@ export default function SourcesView({
         )}
       </div>
       <div className="sourcesSprinkleRow">
-        <span>🔞 Porno-Kacheln einstreuen (normale Kacheln &amp; Filme)</span>
+        <span>🔞 18+ Livesender einstreuen (normale Kacheln &amp; Filme)</span>
         <button
           type="button"
           role="switch"
@@ -268,7 +268,7 @@ export default function SourcesView({
         </div>
       </div>
       <footer className="sourcesVersionFooter" aria-label="App-Version">
-        KinoFlow · v29
+        KinoFlow · v30
       </footer>
     </section>
   );

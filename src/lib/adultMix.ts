@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { AdultRating, EpornerVideo, LiveChannel } from '../model/liveTv';
 
+// v30: Eporner-Clips in der Oberflaeche deaktiviert. Auf true setzen, um sie wieder anzuzeigen.
+// Server-Endpunkte und gespeicherte Bewertungen bleiben erhalten.
+export const ADULT_CLIPS_ENABLED = false;
+
 export type MixClip = EpornerVideo & { mixGroup?: string };
 
 export type AdultTileItem =
@@ -136,6 +140,7 @@ let mixPromise: Promise<MixClip[]> | null = null;
 let mixCache: MixClip[] | null = null;
 
 export function fetchAdultMix(): Promise<MixClip[]> {
+  if (!ADULT_CLIPS_ENABLED) return Promise.resolve([]);
   if (mixCache) return Promise.resolve(mixCache);
   if (!mixPromise) {
     mixPromise = whenAdultReady()
@@ -270,7 +275,7 @@ export function buildAdultMixFeed(
   const live = orderAdultLive(adultChannels, ratings);
   const straightLive = live.filter((c) => !isGayChannel(c));
   const gayLive = live.filter((c) => isGayChannel(c));
-  const orderedClips = orderClips(clips, ratings);
+  const orderedClips = ADULT_CLIPS_ENABLED ? orderClips(clips, ratings) : [];
   const straightClips = orderedClips.filter((v) => !isGayClip(v));
   const gayClips = orderedClips.filter((v) => isGayClip(v));
 
@@ -322,6 +327,11 @@ export function buildAdultMixFeed(
       out.push(gayPool[gi++]);
       gayEvery = gayEvery === 7 ? 8 : 7;
     }
+  }
+
+  // Ohne Clips auch verbleibende Live-Sender anzeigen.
+  if (!ADULT_CLIPS_ENABLED) {
+    while (gi < gayPool.length) out.push(gayPool[gi++]);
   }
 
   const isTop = (t: AdultTileItem) => ratings[t.key] === 'up';

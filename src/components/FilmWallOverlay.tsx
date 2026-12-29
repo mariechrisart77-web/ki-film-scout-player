@@ -191,8 +191,8 @@ export default function FilmWallOverlay({
                 type="button"
                 role="switch"
                 aria-checked={sprinkleOn}
-                aria-label="Porno-Kacheln einstreuen"
-                title={'Porno-Kacheln einstreuen: ' + (sprinkleOn ? 'An' : 'Aus')}
+                aria-label="18+ Livesender einstreuen"
+                title={'18+ Livesender einstreuen: ' + (sprinkleOn ? 'An' : 'Aus')}
                 className={'kfSprinkleToggle kfSprinkleToggle--icon ' + (sprinkleOn ? 'kfSprinkleToggle--on' : '')}
                 onClick={() => setSprinkleOn(!sprinkleOn)}
               >
